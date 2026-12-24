@@ -1,0 +1,161 @@
+{
+  "metadata": {
+    "benchmark_id": "hvrp-small-v1",
+    "version": "1.0.0",
+    "name": "ReVia Small Synthetic HVRP Reference Instance",
+    "description": "Controlled static single-depot Heterogeneous Vehicle Routing Problem (HVRP) benchmark with two heterogeneous vehicles, five mandatory deliveries, and a directed asymmetric distance matrix.",
+    "problem_type": "HVRP",
+    "synthetic": true,
+    "all_deliveries_mandatory": true
+  },
+  "units": {
+    "capacity_dimension": "MASS",
+    "capacity_unit": "kg",
+    "distance_unit": "km",
+    "currency": "BRL"
+  },
+  "depot": {
+    "id": "D"
+  },
+  "vehicles": [
+    {
+      "id": "V1",
+      "capacity": 500,
+      "fixed_cost": "100.00",
+      "variable_cost_per_km": "2.00"
+    },
+    {
+      "id": "V2",
+      "capacity": 300,
+      "fixed_cost": "60.00",
+      "variable_cost_per_km": "1.50"
+    }
+  ],
+  "deliveries": [
+    {
+      "id": "C1",
+      "demand": 120,
+      "is_mandatory": true
+    },
+    {
+      "id": "C2",
+      "demand": 180,
+      "is_mandatory": true
+    },
+    {
+      "id": "C3",
+      "demand": 100,
+      "is_mandatory": true
+    },
+    {
+      "id": "C4",
+      "demand": 150,
+      "is_mandatory": true
+    },
+    {
+      "id": "C5",
+      "demand": 90,
+      "is_mandatory": true
+    }
+  ],
+  "summary": {
+    "total_deliveries": 5,
+    "total_demand": 640,
+    "total_vehicles": 2,
+    "total_available_capacity": 800
+  },
+  "travel_matrix": {
+    "location_order": ["D", "C1", "C2", "C3", "C4", "C5"],
+    "directed": true,
+    "asymmetric": true,
+    "distance_unit": "km",
+    "distances": [
+      [0, 4, 6, 9, 8, 5],
+      [4, 0, 3, 7, 9, 8],
+      [6, 3, 0, 4, 8, 9],
+      [9, 7, 4, 0, 3, 7],
+      [8, 9, 8, 5, 0, 4],
+      [5, 8, 9, 7, 4, 0]
+    ],
+    "asymmetric_pairs": [
+      {
+        "origin": "C3",
+        "destination": "C4",
+        "forward_distance": 3,
+        "reverse_distance": 5
+      }
+    ]
+  },
+  "reference_solution": {
+    "reference_optimality_status": "OPTIMAL",
+    "verification_method": "exhaustive_enumeration",
+    "unique_route_sequence": false,
+    "objective_cost": "221.50",
+    "cost_breakdown": {
+      "fixed_cost": "160.00",
+      "variable_cost": "61.50",
+      "total_cost": "221.50"
+    },
+    "total_load": 640,
+    "total_distance": 34,
+    "unserved_deliveries": [],
+    "routes": [
+      {
+        "vehicle_id": "V1",
+        "origin_depot_id": "D",
+        "destination_depot_id": "D",
+        "stops": ["C3", "C4", "C5"],
+        "sequence": ["D", "C3", "C4", "C5", "D"],
+        "load": 340,
+        "distance": 21,
+        "fixed_cost": "100.00",
+        "variable_cost": "42.00",
+        "total_cost": "142.00"
+      },
+      {
+        "vehicle_id": "V2",
+        "origin_depot_id": "D",
+        "destination_depot_id": "D",
+        "stops": ["C1", "C2"],
+        "sequence": ["D", "C1", "C2", "D"],
+        "load": 300,
+        "distance": 13,
+        "fixed_cost": "60.00",
+        "variable_cost": "19.50",
+        "total_cost": "79.50"
+      }
+    ],
+    "equivalent_optimal_alternatives": [
+      {
+        "vehicle_id": "V2",
+        "stops": ["C2", "C1"],
+        "sequence": ["D", "C2", "C1", "D"],
+        "load": 300,
+        "distance": 13,
+        "fixed_cost": "60.00",
+        "variable_cost": "19.50",
+        "total_cost": "79.50",
+        "note": "Reversing V2 yields the same distance and cost because distances among D, C1, and C2 are symmetric. Tests must not assert a unique route ordering."
+      }
+    ]
+  },
+  "known_limitations": {
+    "is_synthetic": true,
+    "realistic_road_network": false,
+    "triangle_inequality_violations": [
+      {
+        "origin": "C2",
+        "destination": "C4",
+        "direct_distance": 8,
+        "via": ["C3"],
+        "indirect_distance": 7
+      }
+    ],
+    "notes": [
+      "The distance matrix is synthetic and directed and must not be described as a realistic shortest-road-path matrix.",
+      "The matrix violates the triangle inequality for C2 -> C4 (8 km > 4 km + 3 km via C3).",
+      "Multiple optimal route sequences achieve the same global optimum (BRL 221.50) due to symmetry on V2.",
+      "Returning BRL 221.50 from a heuristic or CP routing solver such as OR-Tools RoutingModel confirms feasibility and target objective quality, not a formal proof of global optimality."
+    ]
+  }
+}

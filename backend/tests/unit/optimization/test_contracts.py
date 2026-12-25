@@ -411,4 +411,4 @@ def test_hvrp_problem_defensively_copies_inputs_and_is_immutable() -> None:
         problem.penalties["C2"] = replacement  # pyright: ignore[reportIndexIssue]
 
     with pytest.raises(FrozenInstanceError):
-        setattr(problem, "depot", Depot(depot_id="D2"))
+        problem.depot = Depot(depot_id="D2")  # pyright: ignore[reportAttributeAccessIssue]

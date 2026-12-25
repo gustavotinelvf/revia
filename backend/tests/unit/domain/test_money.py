@@ -65,7 +65,7 @@ def test_money_is_immutable() -> None:
     money = Money(amount=Decimal("60.00"), currency="BRL")
 
     with pytest.raises(FrozenInstanceError):
-        setattr(money, "amount", Decimal("80.00"))
+        money.amount = Decimal("80.00")
 
 
 def test_vehicle_cost_profile_valid_construction_and_unit_normalization() -> None:
@@ -149,4 +149,4 @@ def test_vehicle_cost_profile_is_immutable() -> None:
     )
 
     with pytest.raises(FrozenInstanceError):
-        setattr(profile, "distance_unit", "m")
+        profile.distance_unit = "m"

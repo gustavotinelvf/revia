@@ -57,7 +57,7 @@ def test_depot_is_immutable() -> None:
     depot = Depot(depot_id="D")
 
     with pytest.raises(FrozenInstanceError):
-        setattr(depot, "depot_id", "D2")
+        depot.depot_id = "D2"  # pyright: ignore[reportAttributeAccessIssue]
 
 
 # --- Vehicle ---
@@ -133,7 +133,7 @@ def test_vehicle_is_immutable() -> None:
     )
 
     with pytest.raises(FrozenInstanceError):
-        setattr(vehicle, "vehicle_id", "V2")
+        vehicle.vehicle_id = "V2"  # pyright: ignore[reportAttributeAccessIssue]
 
 
 # --- Delivery ---
@@ -182,4 +182,4 @@ def test_delivery_is_immutable() -> None:
     delivery = Delivery(delivery_id="C1", demand=_sample_quantity(120))
 
     with pytest.raises(FrozenInstanceError):
-        setattr(delivery, "delivery_id", "C2")
+        delivery.delivery_id = "C2"  # pyright: ignore[reportAttributeAccessIssue]

@@ -101,4 +101,4 @@ def test_quantity_is_immutable() -> None:
     quantity = Quantity(value=Decimal(120), unit="kg", dimension=CapacityDimension.MASS)
 
     with pytest.raises(FrozenInstanceError):
-        setattr(quantity, "value", Decimal(200))
+        quantity.value = Decimal(200)  # pyright: ignore[reportAttributeAccessIssue]

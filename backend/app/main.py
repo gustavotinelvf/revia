@@ -1,9 +1,14 @@
+
 from fastapi import FastAPI
 
+from app.config.settings import get_settings
+
+settings = get_settings()
+
 app = FastAPI(
-    title="ReVia API",
-    description="Intelligent Vehicle Routing and Optimization",
-    version="0.1.0",
+    title=settings.app_name,
+    description=settings.app_description,
+    version=settings.app_version,
 )
 
 

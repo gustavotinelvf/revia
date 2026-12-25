@@ -6,6 +6,7 @@ dependencies = [
     "fastapi>=0.168.4",
     "ortools>=9.15.6755",
     "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
     "sqlalchemy>=2.1.10",
     "uvicorn[standard]>=0.58.0",
 ]

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
+from app.domain.exact_decimal import exact_add, exact_mul
 from app.domain.exceptions import DomainValidationError
 
 
@@ -64,7 +65,9 @@ class VehicleCostProfile:
             raise DomainValidationError(
                 "Route distance must be a finite, non-negative Decimal."
             )
-        total = self.fixed_cost.amount + (
-            self.variable_cost_per_distance.amount * validated_distance
+        variable_cost = exact_mul(
+            self.variable_cost_per_distance.amount,
+            validated_distance,
         )
+        total = exact_add(self.fixed_cost.amount, variable_cost)
         return Money(amount=total, currency=self.currency)

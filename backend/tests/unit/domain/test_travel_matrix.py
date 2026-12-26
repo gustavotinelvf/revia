@@ -222,4 +222,4 @@ def test_travel_matrix_defensively_copies_input_sequences_and_is_immutable() -> 
     assert matrix.duration_between("D", "C1") == Decimal(10)
 
     with pytest.raises(FrozenInstanceError):
-        matrix.distance_unit = "m"
+        matrix.distance_unit = "m"  # pyright: ignore[reportAttributeAccessIssue]

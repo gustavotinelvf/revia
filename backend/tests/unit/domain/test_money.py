@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
@@ -65,7 +65,7 @@ def test_money_is_immutable() -> None:
     money = Money(amount=Decimal("60.00"), currency="BRL")
 
     with pytest.raises(FrozenInstanceError):
-        money.amount = Decimal("80.00")
+        money.amount = Decimal("80.00")  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def test_vehicle_cost_profile_valid_construction_and_unit_normalization() -> None:
@@ -149,4 +149,49 @@ def test_vehicle_cost_profile_is_immutable() -> None:
     )
 
     with pytest.raises(FrozenInstanceError):
-        profile.distance_unit = "m"
+        profile.distance_unit = "m"  # pyright: ignore[reportAttributeAccessIssue]
+
+def test_vehicle_cost_profile_preserves_exact_cost_beyond_28_digits() -> None:
+    # Exact product has 42 significant digits (> default 28-digit Decimal prec):
+    # 12345678901234567890 * 98765432109876543210.25 + 0.05
+    # = 1219326311370217952240550220836572168872.55
+    profile = VehicleCostProfile(
+        fixed_cost=Money(amount=Decimal("0.05"), currency="BRL"),
+        variable_cost_per_distance=Money(
+            amount=Decimal(12345678901234567890),
+            currency="BRL",
+        ),
+    )
+    distance = Decimal("98765432109876543210.25")
+    expected = Money(
+        amount=Decimal("1219326311370217952240550220836572168872.55"),
+        currency="BRL",
+    )
+
+    assert profile.calculate_route_cost(distance) == expected
+
+    with localcontext() as ctx:
+        ctx.prec = 6
+        assert profile.calculate_route_cost(distance) == expected
+
+
+def test_vehicle_cost_profile_fails_explicitly_when_exact_precision_exceeded() -> None:
+    profile_add_limit = VehicleCostProfile(
+        fixed_cost=Money(amount=Decimal("1E+1200"), currency="BRL"),
+        variable_cost_per_distance=Money(amount=Decimal("1.00"), currency="BRL"),
+    )
+    with pytest.raises(
+        DomainValidationError,
+        match="maximum supported exact precision",
+    ):
+        profile_add_limit.calculate_route_cost(Decimal(1))
+
+    profile_mul_limit = VehicleCostProfile(
+        fixed_cost=Money(amount=Decimal("0.00"), currency="BRL"),
+        variable_cost_per_distance=Money(amount=Decimal("9" * 600), currency="BRL"),
+    )
+    with pytest.raises(
+        DomainValidationError,
+        match="maximum supported exact precision",
+    ):
+        profile_mul_limit.calculate_route_cost(Decimal("9" * 600))

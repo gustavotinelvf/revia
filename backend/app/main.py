@@ -1,5 +1,9 @@
+from __future__ import annotations
+
 from fastapi import FastAPI
 
+from app.api.error_handlers import register_exception_handlers
+from app.api.routes import health_router, optimizations_router
 from app.config.settings import Settings, get_settings
 
 
@@ -11,6 +15,8 @@ def create_app(settings: Settings) -> FastAPI:
         debug=settings.debug,
     )
 
+    register_exception_handlers(application)
+
     @application.get("/")
     def root() -> dict[str, str]:
         return {
@@ -18,9 +24,8 @@ def create_app(settings: Settings) -> FastAPI:
             "status": "running",
         }
 
-    @application.get("/health")
-    def health_check() -> dict[str, str]:
-        return {"status": "healthy"}
+    application.include_router(health_router)
+    application.include_router(optimizations_router)
 
     return application
 

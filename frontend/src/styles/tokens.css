@@ -1,0 +1,58 @@
+:root {
+  /* Core Dark Dispatch Surfaces (Claude Design Direction) */
+  --color-ground: #0e1624;
+  --color-surface: #162133;
+  --color-surface-subtle: #121c2d;
+  --color-surface-hover: #1b283d;
+
+  /* Structural Rules */
+  --color-rule: #2a3a55;
+  --color-rule-subtle: #1f2e47;
+
+  /* Typography Ink Hierarchy */
+  --color-text: #e6edf7;
+  --color-text-secondary: #93a4bf;
+  --color-text-muted: #6e82a3;
+  --color-text-on-accent: #0e1624;
+
+  /* Functional Semantic & Vehicle Route Accents */
+  --color-cobalt: #5b8cff;
+  --color-cobalt-hover: #739eff;
+  --color-cobalt-tint: rgba(91, 140, 255, 0.12);
+
+  --color-cyan: #3fd0d4;
+  --color-cyan-tint: rgba(63, 208, 212, 0.12);
+
+  --color-amber: #f2b84b;
+  --color-amber-tint: rgba(242, 184, 75, 0.12);
+
+  /* Typography */
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type Scale (13, 16, 24, 30) */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 1rem;
+  --text-lg: 1.5rem;
+  --text-xl: 1.875rem;
+
+  /* Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Geometry — flat technical panels, 4px radius, no shadows */
+  --radius-sm: 4px;
+  --control-height: 44px;
+  --control-height-compact: 34px;
+  --desk-max-width: 1400px;
+
+  /* Motion */
+  --transition-fast: 140ms ease;
+}

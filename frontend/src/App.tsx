@@ -1,56 +1,289 @@
-import { useState } from "react";
+import { useEffect } from "react";
 
-import { AppShell } from "./components/layout/AppShell";
+import { CostGateLedger } from "./components/studio/CostGateLedger";
+import { DirectedRouteGraph } from "./components/studio/DirectedRouteGraph";
+import { DistanceMatrixView } from "./components/studio/DistanceMatrixView";
+import { HorizonOverlays } from "./components/studio/HorizonOverlays";
+import { ManifestView } from "./components/studio/ManifestView";
+import { MobileDriverView } from "./components/studio/MobileDriverView";
+import { RouteRibbonsView } from "./components/studio/RouteRibbonsView";
+import { ScenarioInputView } from "./components/studio/ScenarioInputView";
+import { StudioSpine } from "./components/studio/StudioSpine";
 import { useBackendHealth } from "./hooks/useBackendHealth";
-import { AnalysisPage } from "./pages/AnalysisPage";
-import { OptimizationPage } from "./pages/OptimizationPage";
-import { PlanningPage } from "./pages/PlanningPage";
-import type { StageDefinition, WorkspaceStage } from "./types/navigation";
-
-const WORKSPACE_STAGES: readonly StageDefinition[] = [
-  {
-    id: "plan",
-    label: "Plan",
-    description: "Configure depot, fleet, deliveries, matrix, and solver",
-  },
-  {
-    id: "optimize",
-    label: "Optimize",
-    description: "Inspect proportional load lines, solver status, and routes",
-  },
-  {
-    id: "analyze",
-    label: "Analyze",
-    description: "Interpret cost breakdown, utilization, and Gate 3 validation",
-  },
-];
+import { useOptimizationWorkspace } from "./hooks/useOptimizationWorkspace";
+import type { DeckTab } from "./types/workspace";
 
 export function App() {
-  const [activeStage, setActiveStage] = useState<WorkspaceStage>("plan");
-  const { health, refresh } = useBackendHealth();
+  const { health, refresh: refreshHealth } = useBackendHealth();
+  const ws = useOptimizationWorkspace();
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      if (key === "f") {
+        ws.setFocusMap((previous) => !previous);
+      } else if (key === "o") {
+        if (health.status !== "unreachable" && ws.runPhase !== "running") {
+          void ws.executeOptimization();
+        }
+      } else if (key === "0") {
+        ws.selectVehicleFilter(null);
+      } else if (key === "escape") {
+        ws.clearSelection();
+      } else if (/^[1-9]$/.test(key)) {
+        const index = Number(key) - 1;
+        const vehicle = ws.scenario.vehicles[index];
+        if (vehicle) {
+          ws.selectVehicleFilter(vehicle.vehicle_id);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [health.status, ws]);
+
+  const deckTabs: readonly {
+    readonly id: DeckTab;
+    readonly label: string;
+    readonly count: string | number | null;
+  }[] = [
+    {
+      id: "ribbons",
+      label: "Route ribbons",
+      count: ws.routes.length > 0 ? ws.routes.length : null,
+    },
+    {
+      id: "manifest",
+      label: "Manifest",
+      count: ws.scenario.deliveries.length,
+    },
+    {
+      id: "matrix",
+      label: "Distance matrix",
+      count: `${ws.scenario.travel_matrix.location_ids.length}×${ws.scenario.travel_matrix.location_ids.length}`,
+    },
+    {
+      id: "scenario",
+      label: "Scenario input",
+      count: null,
+    },
+  ];
 
   return (
-    <AppShell
-      stages={WORKSPACE_STAGES}
-      activeStage={activeStage}
-      onSelectStage={setActiveStage}
-      health={health}
-      onRefreshHealth={refresh}
-    >
-      {activeStage === "plan" ? (
-        <PlanningPage
+    <>
+      {/* Desktop & Tablet: ReVia Planning Studio (Terreno · Corredor · Caderno) */}
+      <div className="rv-planning">
+        <StudioSpine
+          focusMap={ws.focusMap}
+          activeTab={ws.activeTab}
           health={health}
-          onRefreshHealth={refresh}
-          onSelectStage={setActiveStage}
+          onSelectAnalysis={() => {
+            ws.setFocusMap(false);
+            ws.setActiveTab("ribbons");
+          }}
+          onSelectFocusMap={() => ws.setFocusMap(true)}
+          onSelectTab={(tab) => {
+            ws.setFocusMap(false);
+            ws.setActiveTab(tab);
+          }}
+          onRefreshHealth={refreshHealth}
         />
-      ) : null}
 
-      {activeStage === "optimize" ? (
-        <OptimizationPage onSelectStage={setActiveStage} />
-      ) : null}
+        <div className={`rv-canvas ${ws.focusMap ? "is-focus" : ""}`}>
+          {/* Upper Panoramic Horizon */}
+          <section className="rv-horizon" aria-label="Directed route map">
+            <DirectedRouteGraph
+              scenario={ws.scenario}
+              response={ws.response}
+              routes={ws.routes}
+              nodePositions={ws.nodePositions}
+              selection={ws.selection}
+              focusMap={ws.focusMap}
+              runPhase={ws.runPhase}
+              animateRoutes={ws.animateRoutes}
+              onSelectNode={ws.selectNode}
+              onSelectLeg={(legId) => ws.selectLeg(legId, null)}
+            />
 
-      {activeStage === "analyze" ? <AnalysisPage health={health} /> : null}
-    </AppShell>
+            <HorizonOverlays
+              scenarioId={ws.metadata.benchmarkId}
+              isScenarioModified={ws.isScenarioModified}
+              scenario={ws.scenario}
+              scenarioTotals={ws.scenarioTotals}
+              response={ws.response}
+              resultSource={ws.resultSource}
+              runPhase={ws.runPhase}
+              executionError={ws.executionError}
+              health={health}
+              routes={ws.routes}
+              allLegs={ws.allLegs}
+              selection={ws.selection}
+              onOpenScenario={() => {
+                ws.setFocusMap(false);
+                ws.setActiveTab("scenario");
+              }}
+              onOpenAnalysis={() => {
+                ws.setFocusMap(false);
+              }}
+              onOptimize={() => void ws.executeOptimization()}
+              onSelectVehicle={ws.selectVehicleFilter}
+              onLoadReferencePreview={ws.loadReferencePreview}
+            />
+          </section>
+
+          {/* Lower Corredor Analysis Deck */}
+          <section className="rv-deck" aria-label="Analysis deck">
+            <div className="rv-deck-head">
+              <div className="rv-tabs" role="tablist" aria-label="Deck views">
+                {deckTabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    className="rv-tab"
+                    aria-selected={ws.activeTab === tab.id}
+                    onClick={() => ws.setActiveTab(tab.id)}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count !== null ? (
+                      <span className="rv-tab-count">{tab.count}</span>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+
+              <div className="rv-deck-tools">
+                <span className="rv-hint">
+                  1 2 0 filter · O optimize · F focus
+                </span>
+                <button
+                  type="button"
+                  className="rv-ghost-btn"
+                  onClick={() => ws.setFocusMap(true)}
+                >
+                  Focus map <span aria-hidden="true">⌄</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="rv-deck-body">
+              <div className="rv-deck-main" role="tabpanel">
+                {ws.activeTab === "ribbons" ? (
+                  <RouteRibbonsView
+                    scenario={ws.scenario}
+                    response={ws.response}
+                    routes={ws.routes}
+                    vehicleIdentityMap={ws.vehicleIdentityMap}
+                    selection={ws.selection}
+                    runPhase={ws.runPhase}
+                    executionError={ws.executionError}
+                    onSelectLeg={(legId) => ws.selectLeg(legId, null)}
+                    onSelectNode={ws.selectNode}
+                  />
+                ) : null}
+
+                {ws.activeTab === "manifest" ? (
+                  <ManifestView
+                    scenario={ws.scenario}
+                    scenarioTotals={ws.scenarioTotals}
+                    response={ws.response}
+                    routes={ws.routes}
+                    selection={ws.selection}
+                    expandedVehicles={ws.expandedVehicles}
+                    onToggleVehicle={ws.toggleVehicleExpanded}
+                    onSelectLeg={ws.selectLeg}
+                    onSelectNode={ws.selectNode}
+                  />
+                ) : null}
+
+                {ws.activeTab === "matrix" ? (
+                  <DistanceMatrixView
+                    matrix={ws.scenario.travel_matrix}
+                    asymmetricPairs={ws.asymmetricPairs}
+                    allLegs={ws.allLegs}
+                    vehicleIdentityMap={ws.vehicleIdentityMap}
+                    selection={ws.selection}
+                    metadata={ws.metadata}
+                    isScenarioModified={ws.isScenarioModified}
+                    onSelectLeg={(legId) => ws.selectLeg(legId, null)}
+                  />
+                ) : null}
+
+                {ws.activeTab === "scenario" ? (
+                  <ScenarioInputView
+                    scenario={ws.scenario}
+                    scenarioTotals={ws.scenarioTotals}
+                    vehicleIdentityMap={ws.vehicleIdentityMap}
+                    isScenarioModified={ws.isScenarioModified}
+                    resultSource={ws.resultSource}
+                    onUpdateVehicleField={ws.updateVehicleField}
+                    onUpdateDeliveryDemand={ws.updateDeliveryDemand}
+                    onToggleDeliveryMandatory={ws.toggleDeliveryMandatory}
+                    onUpdateDeliveryPenalty={ws.updateDeliveryPenalty}
+                    onUpdateSolverConfig={ws.updateSolverConfig}
+                    onLoadReferencePreview={ws.loadReferencePreview}
+                    onResetToBenchmark={ws.resetToBenchmark}
+                    onClearResult={ws.clearResult}
+                  />
+                ) : null}
+              </div>
+
+              <aside
+                className="rv-ledger"
+                aria-label="Operational cost and Gate 3 validation ledger"
+              >
+                <CostGateLedger
+                  response={ws.response}
+                  routes={ws.routes}
+                  resultSource={ws.resultSource}
+                  runPhase={ws.runPhase}
+                  executionError={ws.executionError}
+                  health={health}
+                  lastLatencyMs={ws.lastLatencyMs}
+                  onRefreshHealth={refreshHealth}
+                />
+              </aside>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* Mobile (< 768px): ReVia Driver dedicated interface */}
+      <MobileDriverView
+        scenarioId={ws.metadata.benchmarkId}
+        scenario={ws.scenario}
+        scenarioTotals={ws.scenarioTotals}
+        response={ws.response}
+        routes={ws.routes}
+        vehicleIdentityMap={ws.vehicleIdentityMap}
+        nodePositions={ws.nodePositions}
+        resultSource={ws.resultSource}
+        runPhase={ws.runPhase}
+        executionError={ws.executionError}
+        health={health}
+        activeTab={ws.mobileTab}
+        activeVehicleId={ws.mobileVehicleId}
+        onSelectTab={ws.setMobileTab}
+        onSelectVehicle={ws.setMobileVehicleId}
+        onOptimize={() => void ws.executeOptimization()}
+        onLoadReferencePreview={ws.loadReferencePreview}
+        onRefreshHealth={refreshHealth}
+      />
+    </>
   );
 }
 

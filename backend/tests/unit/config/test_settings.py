@@ -285,3 +285,86 @@ def test_get_settings_caches_instance_until_cleared(
         assert third.app_name == "Updated API"
     finally:
         get_settings.cache_clear()
+
+
+def test_settings_geographic_defaults_and_secret_masking(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    for key in (
+        "GEOAPIFY_API_KEY",
+        "GEOAPIFY_BASE_URL",
+        "GEOAPIFY_TIMEOUT_SECONDS",
+        "OSRM_BASE_URL",
+        "OSRM_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    default_settings = Settings()
+    assert default_settings.geoapify_api_key is None
+    assert default_settings.geoapify_base_url == "https://api.geoapify.com"
+    assert default_settings.geoapify_timeout_seconds == 10.0
+    assert default_settings.osrm_base_url == "http://localhost:5000"
+    assert default_settings.osrm_timeout_seconds == 15.0
+
+    secret = "my-private-geoapify-token-42"
+    monkeypatch.setenv("GEOAPIFY_API_KEY", secret)
+    monkeypatch.setenv("OSRM_BASE_URL", "http://127.0.0.1:5000/")
+    monkeypatch.setenv("OSRM_TIMEOUT_SECONDS", "25.0")
+
+    loaded = Settings()
+    assert loaded.geoapify_api_key is not None
+    assert loaded.geoapify_api_key.get_secret_value() == secret
+    assert loaded.osrm_base_url == "http://127.0.0.1:5000"
+    assert loaded.osrm_timeout_seconds == 25.0
+    assert secret not in str(loaded)
+    assert secret not in repr(loaded)
+
+
+def test_settings_geographic_ignore_dotenv_in_production_and_blank_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(
+        'GEOAPIFY_API_KEY="dev-only-key"\nOSRM_BASE_URL="http://dev-osrm:5000"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("GEOAPIFY_API_KEY", raising=False)
+    monkeypatch.delenv("OSRM_BASE_URL", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("DEBUG", "false")
+
+    prod_settings = Settings()
+    assert prod_settings.geoapify_api_key is None
+    assert prod_settings.osrm_base_url == "http://localhost:5000"
+
+    monkeypatch.setenv("GEOAPIFY_API_KEY", "   ")
+    blank_key_settings = Settings()
+    assert blank_key_settings.geoapify_api_key is None
+
+
+@pytest.mark.parametrize(
+    ("env_key", "bad_value"),
+    [
+        ("OSRM_BASE_URL", "ftp://localhost:5000"),
+        ("OSRM_BASE_URL", "http://user:pass@localhost:5000"),
+        ("GEOAPIFY_BASE_URL", "https://api.geoapify.com?apiKey=leak"),
+        ("GEOAPIFY_TIMEOUT_SECONDS", "0"),
+        ("GEOAPIFY_TIMEOUT_SECONDS", "121"),
+        ("OSRM_TIMEOUT_SECONDS", "-5"),
+        ("OSRM_TIMEOUT_SECONDS", "301"),
+    ],
+)
+def test_settings_reject_invalid_geographic_urls_and_timeouts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    env_key: str,
+    bad_value: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(env_key, bad_value)
+
+    with pytest.raises(ValidationError):
+        Settings()

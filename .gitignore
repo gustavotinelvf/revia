@@ -55,3 +55,5 @@ data/experiments/*
 # Coverage
 htmlcov/
 .coverage
+
+data/osrm/

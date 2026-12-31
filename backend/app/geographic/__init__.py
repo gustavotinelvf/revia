@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.geographic.address import build_geocoding_address, sanitize_geocoding_address
 from app.geographic.contracts import (
     Coordinate,
     DistanceMatrix,
@@ -9,6 +10,7 @@ from app.geographic.contracts import (
 )
 from app.geographic.exceptions import (
     GeocodingError,
+    GeographicErrorCode,
     GeographicProviderError,
     RoutingError,
 )
@@ -20,9 +22,12 @@ __all__ = [
     "GeocodeResult",
     "Geocoder",
     "GeocodingError",
+    "GeographicErrorCode",
     "GeographicProviderError",
     "RouteGeometry",
     "RoutingError",
     "RoutingProvider",
     "SnapResult",
+    "build_geocoding_address",
+    "sanitize_geocoding_address",
 ]

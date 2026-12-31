@@ -237,3 +237,182 @@ def test_geoapify_from_settings_requires_configured_api_key(
     geocoder = GeoapifyGeocoder.from_settings(configured_settings, client=client)
     assert geocoder.geocode("Jacobina - BA") is None
     assert _SECRET_KEY not in repr(geocoder)
+
+
+def test_geoapify_geocode_candidates_returns_multiple_ordered_results() -> None:
+    captured_requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "lat": -11.180612,
+                        "lon": -40.511734,
+                        "formatted": "Rua Senador Pedro Lago, 120, Centro, Jacobina - BA, Brazil",
+                        "result_type": "building",
+                        "country_code": "BR",
+                        "city": "Jacobina",
+                        "postcode": "44700-000",
+                        "rank": {
+                            "confidence": 0.94,
+                            "match_type": "full_match",
+                        },
+                    },
+                    {
+                        "lat": -11.185001,
+                        "lon": -40.518220,
+                        "formatted": "Rua Senador Pedro Lago, Estacao, Jacobina - BA, Brazil",
+                        "result_type": "street",
+                        "country_code": "BR",
+                        "city": "Jacobina",
+                        "rank": {
+                            "confidence": 0.78,
+                            "match_type": "match_by_street",
+                        },
+                    },
+                    {
+                        "lat": -11.200000,
+                        "lon": -40.530000,
+                        "formatted": "Extra candidate beyond requested limit",
+                        "rank": {"confidence": 0.50},
+                    },
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    geocoder = GeoapifyGeocoder(api_key=_SECRET_KEY, client=client)
+
+    candidates = geocoder.geocode_candidates(
+        "  Rua Senador Pedro Lago, Jacobina - BA  ",
+        limit=2,
+    )
+
+    assert len(candidates) == 2
+    assert candidates[0].formatted_address == (
+        "Rua Senador Pedro Lago, 120, Centro, Jacobina - BA, Brazil"
+    )
+    assert candidates[0].confidence == Decimal("0.94")
+    assert candidates[1].formatted_address == (
+        "Rua Senador Pedro Lago, Estacao, Jacobina - BA, Brazil"
+    )
+    assert candidates[1].confidence == Decimal("0.78")
+    assert candidates[1].result_type == "street"
+
+    assert len(captured_requests) == 1
+    assert captured_requests[0].url.params["limit"] == "2"
+    assert captured_requests[0].url.params["format"] == "json"
+
+
+def test_geoapify_geocode_candidates_returns_empty_tuple_when_no_match() -> None:
+    captured_requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_requests.append(request)
+        return httpx.Response(200, json={"results": []})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    geocoder = GeoapifyGeocoder(api_key=_SECRET_KEY, client=client)
+
+    assert geocoder.geocode_candidates("Endereco Inexistente, Jacobina - BA") == ()
+    assert captured_requests[0].url.params["limit"] == "5"
+
+
+@pytest.mark.parametrize("bad_limit", [0, -1, 11, True, False, "5", 2.5])
+def test_geoapify_geocode_candidates_rejects_invalid_limit_before_http_call(
+    bad_limit: object,
+) -> None:
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, json={"results": []})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    geocoder = GeoapifyGeocoder(api_key=_SECRET_KEY, client=client)
+
+    with pytest.raises(DomainValidationError, match="limit"):
+        geocoder.geocode_candidates("Jacobina - BA", limit=bad_limit)  # type: ignore[arg-type]
+
+    assert called is False
+
+
+def test_geoapify_classifies_structured_error_codes_without_leaking_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from app.geographic.exceptions import GeographicErrorCode
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEOAPIFY_API_KEY", raising=False)
+    with pytest.raises(GeocodingError) as unconfigured:
+        GeoapifyGeocoder.from_settings(Settings())
+    assert unconfigured.value.error_code is GeographicErrorCode.PROVIDER_UNCONFIGURED
+
+    cases: list[tuple[httpx.MockTransport, GeographicErrorCode]] = [
+        (
+            httpx.MockTransport(
+                lambda req: (_ for _ in ()).throw(
+                    httpx.ReadTimeout(f"timeout {req.url}", request=req)
+                )
+            ),
+            GeographicErrorCode.PROVIDER_TIMEOUT,
+        ),
+        (
+            httpx.MockTransport(
+                lambda req: (_ for _ in ()).throw(
+                    httpx.ConnectError(f"offline {req.url}", request=req)
+                )
+            ),
+            GeographicErrorCode.PROVIDER_UNAVAILABLE,
+        ),
+        (
+            httpx.MockTransport(lambda req: httpx.Response(401, text=_SECRET_KEY)),
+            GeographicErrorCode.PROVIDER_AUTH_FAILED,
+        ),
+        (
+            httpx.MockTransport(lambda req: httpx.Response(403, text=_SECRET_KEY)),
+            GeographicErrorCode.PROVIDER_AUTH_FAILED,
+        ),
+        (
+            httpx.MockTransport(lambda req: httpx.Response(429, text="quota")),
+            GeographicErrorCode.PROVIDER_RATE_LIMITED,
+        ),
+        (
+            httpx.MockTransport(lambda req: httpx.Response(503, text="unavailable")),
+            GeographicErrorCode.PROVIDER_UNAVAILABLE,
+        ),
+        (
+            httpx.MockTransport(lambda req: httpx.Response(400, text="bad query")),
+            GeographicErrorCode.PROVIDER_ERROR,
+        ),
+        (
+            httpx.MockTransport(
+                lambda req: httpx.Response(
+                    200,
+                    json={
+                        "results": [
+                            {"lat": -11.18, "lon": -40.51, "formatted": "Valid"},
+                            {"lat": -11.19, "lon": -40.52},
+                        ]
+                    },
+                )
+            ),
+            GeographicErrorCode.INVALID_RESPONSE,
+        ),
+    ]
+
+    for transport, expected_code in cases:
+        geocoder = GeoapifyGeocoder(
+            api_key=_SECRET_KEY,
+            client=httpx.Client(transport=transport),
+        )
+        with pytest.raises(GeocodingError) as exc_info:
+            geocoder.geocode_candidates("Jacobina - BA", limit=3)
+        assert exc_info.value.error_code is expected_code
+        assert _SECRET_KEY not in str(exc_info.value)
+        assert exc_info.value.__cause__ is None

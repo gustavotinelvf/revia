@@ -367,3 +367,119 @@ def test_osrm_validates_inputs_and_builds_from_settings(
         provider.route_geometry([_P0])
     with pytest.raises(DomainValidationError):
         provider.distance_matrix([])
+
+
+def test_osrm_classifies_structured_error_codes() -> None:
+    from app.geographic.exceptions import GeographicErrorCode
+
+    # Timeout -> PROVIDER_TIMEOUT
+    timeout_provider = OsrmRoutingProvider(
+        base_url="http://localhost:5000",
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: (_ for _ in ()).throw(
+                    httpx.ReadTimeout("timeout", request=req)
+                )
+            )
+        ),
+    )
+    with pytest.raises(RoutingError) as timeout_exc:
+        timeout_provider.snap(_P0)
+    assert timeout_exc.value.error_code is GeographicErrorCode.PROVIDER_TIMEOUT
+    assert isinstance(timeout_exc.value.__cause__, httpx.ReadTimeout)
+
+    # ConnectError -> PROVIDER_UNAVAILABLE
+    offline_provider = OsrmRoutingProvider(
+        base_url="http://localhost:5000",
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: (_ for _ in ()).throw(
+                    httpx.ConnectError("connection refused", request=req)
+                )
+            )
+        ),
+    )
+    with pytest.raises(RoutingError) as offline_exc:
+        offline_provider.distance_matrix([_P0, _P1])
+    assert offline_exc.value.error_code is GeographicErrorCode.PROVIDER_UNAVAILABLE
+    assert isinstance(offline_exc.value.__cause__, httpx.ConnectError)
+
+    # NoSegment -> NO_ROUTABLE_SEGMENT
+    no_segment_provider = OsrmRoutingProvider(
+        base_url="http://localhost:5000",
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(
+                    400,
+                    json={
+                        "code": "NoSegment",
+                        "message": "Could not find a matching segment for any coordinate",
+                    },
+                )
+            )
+        ),
+    )
+    with pytest.raises(RoutingError) as no_segment_exc:
+        no_segment_provider.snap(_P0)
+    assert no_segment_exc.value.error_code is GeographicErrorCode.NO_ROUTABLE_SEGMENT
+
+    # NoRoute -> NO_ROUTE
+    no_route_provider = OsrmRoutingProvider(
+        base_url="http://localhost:5000",
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(
+                    400,
+                    json={
+                        "code": "NoRoute",
+                        "message": "Impossible route between points",
+                    },
+                )
+            )
+        ),
+    )
+    with pytest.raises(RoutingError) as no_route_exc:
+        no_route_provider.route_geometry([_P0, _P1])
+    assert no_route_exc.value.error_code is GeographicErrorCode.NO_ROUTE
+
+    # HTTP 502 non-JSON -> PROVIDER_UNAVAILABLE
+    bad_gateway_provider = OsrmRoutingProvider(
+        base_url="http://localhost:5000",
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(502, text="Bad Gateway")
+            )
+        ),
+    )
+    with pytest.raises(RoutingError) as gateway_exc:
+        bad_gateway_provider.snap(_P0)
+    assert gateway_exc.value.error_code is GeographicErrorCode.PROVIDER_UNAVAILABLE
+
+    # HTTP 400 generic OSRM code -> PROVIDER_ERROR
+    invalid_query_provider = OsrmRoutingProvider(
+        base_url="http://localhost:5000",
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(
+                    400,
+                    json={"code": "InvalidQuery", "message": "Query string malformed"},
+                )
+            )
+        ),
+    )
+    with pytest.raises(RoutingError) as query_exc:
+        invalid_query_provider.distance_matrix([_P0, _P1])
+    assert query_exc.value.error_code is GeographicErrorCode.PROVIDER_ERROR
+
+    # HTTP 200 malformed payload -> INVALID_RESPONSE
+    malformed_provider = OsrmRoutingProvider(
+        base_url="http://localhost:5000",
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(200, text="<html>not json</html>")
+            )
+        ),
+    )
+    with pytest.raises(RoutingError) as malformed_exc:
+        malformed_provider.snap(_P0)
+    assert malformed_exc.value.error_code is GeographicErrorCode.INVALID_RESPONSE

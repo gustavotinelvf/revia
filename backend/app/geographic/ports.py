@@ -30,6 +30,13 @@ class Geocoder(Protocol):
 
     def geocode(self, address: str) -> GeocodeResult | None: ...
 
+    def geocode_candidates(
+        self,
+        address: str,
+        *,
+        limit: int = 5,
+    ) -> tuple[GeocodeResult, ...]: ...
+
 
 class RoutingProvider(Protocol):
     """Port defining provider-independent road network snapping, matrix, and geometry.

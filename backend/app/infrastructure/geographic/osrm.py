@@ -20,12 +20,25 @@ from app.geographic.contracts import (
     RouteGeometry,
     SnapResult,
 )
-from app.geographic.exceptions import RoutingError
+from app.geographic.exceptions import GeographicErrorCode, RoutingError
 
 _METERS_TO_KM = Decimal("0.001")
 _MAX_TIMEOUT_SECONDS = 300.0
 _PROFILE_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 _ZERO = Decimal(0)
+
+
+def _classify_osrm_error_code(
+    osrm_code: object,
+    status_code: int,
+) -> GeographicErrorCode:
+    if osrm_code == "NoSegment":
+        return GeographicErrorCode.NO_ROUTABLE_SEGMENT
+    if osrm_code == "NoRoute":
+        return GeographicErrorCode.NO_ROUTE
+    if status_code >= 500:
+        return GeographicErrorCode.PROVIDER_UNAVAILABLE
+    return GeographicErrorCode.PROVIDER_ERROR
 
 
 def _validate_base_url(value: object) -> str:
@@ -113,19 +126,29 @@ def _format_coordinates_path(coordinates: Sequence[Coordinate]) -> str:
 
 def _to_non_negative_decimal(value: object, field_name: str) -> Decimal:
     if isinstance(value, bool):
-        raise RoutingError(f"OSRM field {field_name!r} cannot be a boolean.")
+        raise RoutingError(
+            f"OSRM field {field_name!r} cannot be a boolean.",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
+        )
     if isinstance(value, Decimal):
         if not value.is_finite() or value < _ZERO:
             raise RoutingError(
-                f"OSRM field {field_name!r} must be a finite non-negative number."
+                f"OSRM field {field_name!r} must be a finite non-negative number.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
         return value
     if isinstance(value, int):
         dec = Decimal(value)
         if dec < _ZERO:
-            raise RoutingError(f"OSRM field {field_name!r} must be non-negative.")
+            raise RoutingError(
+                f"OSRM field {field_name!r} must be non-negative.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         return dec
-    raise RoutingError(f"OSRM field {field_name!r} must be a JSON number.")
+    raise RoutingError(
+        f"OSRM field {field_name!r} must be a JSON number.",
+        error_code=GeographicErrorCode.INVALID_RESPONSE,
+    )
 
 
 def _meters_to_km(meters: Decimal) -> Decimal:
@@ -134,31 +157,36 @@ def _meters_to_km(meters: Decimal) -> Decimal:
         return exact_mul(meters, _METERS_TO_KM)
     except DomainValidationError as exc:
         raise RoutingError(
-            f"Unable to convert OSRM distance from meters to km exactly: {exc}"
+            f"Unable to convert OSRM distance from meters to km exactly: {exc}",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
         ) from exc
 
 
 def _parse_lon_lat_pair(raw_pair: object, field_name: str) -> Coordinate:
     if not isinstance(raw_pair, list):
         raise RoutingError(
-            f"OSRM field {field_name!r} must be a [longitude, latitude] array."
+            f"OSRM field {field_name!r} must be a [longitude, latitude] array.",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
         )
     pair = cast(list[object], raw_pair)
     if len(pair) < 2:
         raise RoutingError(
-            f"OSRM field {field_name!r} must be a [longitude, latitude] array."
+            f"OSRM field {field_name!r} must be a [longitude, latitude] array.",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
         )
     raw_lon = pair[0]
     raw_lat = pair[1]
     if isinstance(raw_lon, bool) or isinstance(raw_lat, bool):
         raise RoutingError(
-            f"OSRM coordinate in {field_name!r} cannot contain booleans."
+            f"OSRM coordinate in {field_name!r} cannot contain booleans.",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
         )
     if not isinstance(raw_lon, (Decimal, int)) or not isinstance(
         raw_lat, (Decimal, int)
     ):
         raise RoutingError(
-            f"OSRM coordinate in {field_name!r} must contain numeric [lon, lat] values."
+            f"OSRM coordinate in {field_name!r} must contain numeric [lon, lat] values.",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
         )
     lon = raw_lon if isinstance(raw_lon, Decimal) else Decimal(raw_lon)
     lat = raw_lat if isinstance(raw_lat, Decimal) else Decimal(raw_lat)
@@ -166,7 +194,8 @@ def _parse_lon_lat_pair(raw_pair: object, field_name: str) -> Coordinate:
         return Coordinate(latitude=lat, longitude=lon)
     except DomainValidationError as exc:
         raise RoutingError(
-            f"OSRM returned invalid coordinate in {field_name!r}: {exc}"
+            f"OSRM returned invalid coordinate in {field_name!r}: {exc}",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
         ) from exc
 
 
@@ -178,12 +207,16 @@ def _parse_optional_waypoint_locations(
     if raw_waypoints is None:
         return None
     if not isinstance(raw_waypoints, list):
-        raise RoutingError(f"OSRM field {field_name!r} must be a list.")
+        raise RoutingError(
+            f"OSRM field {field_name!r} must be a list.",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
+        )
     waypoints_list = cast(list[object], raw_waypoints)
     if len(waypoints_list) != expected_length:
         raise RoutingError(
             f"OSRM field {field_name!r} length ({len(waypoints_list)}) does not match "
-            f"expected count ({expected_length})."
+            f"expected count ({expected_length}).",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
         )
     parsed: list[Coordinate | None] = []
     for idx, item in enumerate(waypoints_list):
@@ -192,7 +225,8 @@ def _parse_optional_waypoint_locations(
             continue
         if not isinstance(item, dict):
             raise RoutingError(
-                f"OSRM field '{field_name}[{idx}]' must be a JSON object or null."
+                f"OSRM field '{field_name}[{idx}]' must be a JSON object or null.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
         wp = cast(dict[str, object], item)
         location = wp.get("location")
@@ -296,11 +330,13 @@ class OsrmRoutingProvider:
             )
         except httpx.TimeoutException as exc:
             raise RoutingError(
-                f"OSRM {operation} request timed out after {self._timeout_seconds}s."
+                f"OSRM {operation} request timed out after {self._timeout_seconds}s.",
+                error_code=GeographicErrorCode.PROVIDER_TIMEOUT,
             ) from exc
         except httpx.HTTPError as exc:
             raise RoutingError(
-                f"OSRM {operation} request failed ({type(exc).__name__})."
+                f"OSRM {operation} request failed ({type(exc).__name__}).",
+                error_code=GeographicErrorCode.PROVIDER_UNAVAILABLE,
             ) from exc
 
         payload: object | None = None
@@ -308,12 +344,19 @@ class OsrmRoutingProvider:
             try:
                 payload = json.loads(response.text, parse_float=Decimal)
             except ValueError, TypeError:
+                if response.status_code >= 500:
+                    raise RoutingError(
+                        f"OSRM {operation} failed with HTTP {response.status_code}.",
+                        error_code=GeographicErrorCode.PROVIDER_UNAVAILABLE,
+                    ) from None
                 if response.status_code >= 400:
                     raise RoutingError(
-                        f"OSRM {operation} failed with HTTP {response.status_code}."
+                        f"OSRM {operation} failed with HTTP {response.status_code}.",
+                        error_code=GeographicErrorCode.PROVIDER_ERROR,
                     ) from None
                 raise RoutingError(
-                    f"OSRM {operation} returned a non-JSON response payload."
+                    f"OSRM {operation} returned a non-JSON response payload.",
+                    error_code=GeographicErrorCode.INVALID_RESPONSE,
                 ) from None
 
         if isinstance(payload, dict):
@@ -327,20 +370,35 @@ class OsrmRoutingProvider:
                     else f"HTTP {response.status_code}"
                 )
                 raise RoutingError(
-                    f"OSRM {operation} failed (HTTP {response.status_code}: {detail})."
+                    f"OSRM {operation} failed (HTTP {response.status_code}: {detail}).",
+                    error_code=_classify_osrm_error_code(
+                        osrm_code, response.status_code
+                    ),
                 )
             if osrm_code != "Ok":
                 raise RoutingError(
                     f"OSRM {operation} returned non-Ok code={osrm_code!r} "
-                    f"(message={osrm_message!r})."
+                    f"(message={osrm_message!r}).",
+                    error_code=_classify_osrm_error_code(
+                        osrm_code, response.status_code
+                    ),
                 )
             return payload_dict
 
+        if response.status_code >= 500:
+            raise RoutingError(
+                f"OSRM {operation} failed with HTTP {response.status_code}.",
+                error_code=GeographicErrorCode.PROVIDER_UNAVAILABLE,
+            )
         if response.status_code >= 400:
             raise RoutingError(
-                f"OSRM {operation} failed with HTTP {response.status_code}."
+                f"OSRM {operation} failed with HTTP {response.status_code}.",
+                error_code=GeographicErrorCode.PROVIDER_ERROR,
             )
-        raise RoutingError(f"OSRM {operation} response root must be a JSON object.")
+        raise RoutingError(
+            f"OSRM {operation} response root must be a JSON object.",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
+        )
 
     def snap(self, coordinate: Coordinate) -> SnapResult:
         """Snap a single coordinate onto the nearest routable road segment."""
@@ -350,10 +408,16 @@ class OsrmRoutingProvider:
 
         raw_waypoints = payload.get("waypoints")
         if not isinstance(raw_waypoints, list) or not raw_waypoints:
-            raise RoutingError("OSRM nearest response is missing 'waypoints'.")
+            raise RoutingError(
+                "OSRM nearest response is missing 'waypoints'.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         first_raw = cast(list[object], raw_waypoints)[0]
         if not isinstance(first_raw, dict):
-            raise RoutingError("OSRM nearest waypoint must be a JSON object.")
+            raise RoutingError(
+                "OSRM nearest waypoint must be a JSON object.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         first = cast(dict[str, object], first_raw)
 
         snapped_coord = _parse_lon_lat_pair(
@@ -364,7 +428,10 @@ class OsrmRoutingProvider:
         )
         raw_name = first.get("name")
         if raw_name is not None and not isinstance(raw_name, str):
-            raise RoutingError("OSRM field 'waypoints[0].name' must be a string.")
+            raise RoutingError(
+                "OSRM field 'waypoints[0].name' must be a string.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         road_name = (
             raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
         )
@@ -463,24 +530,30 @@ class OsrmRoutingProvider:
     ) -> tuple[tuple[Decimal | None, ...], ...]:
         if not isinstance(raw_matrix, list):
             raise RoutingError(
-                f"OSRM table response is missing a valid {field_name!r} matrix."
+                f"OSRM table response is missing a valid {field_name!r} matrix.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
         matrix_list = cast(list[object], raw_matrix)
         if len(matrix_list) != expected_rows:
             raise RoutingError(
                 f"OSRM {field_name} row count ({len(matrix_list)}) does not match "
-                f"origin count ({expected_rows})."
+                f"origin count ({expected_rows}).",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
 
         parsed_rows: list[tuple[Decimal | None, ...]] = []
         for row_idx, raw_row in enumerate(matrix_list):
             if not isinstance(raw_row, list):
-                raise RoutingError(f"OSRM {field_name}[{row_idx}] must be a list.")
+                raise RoutingError(
+                    f"OSRM {field_name}[{row_idx}] must be a list.",
+                    error_code=GeographicErrorCode.INVALID_RESPONSE,
+                )
             row_list = cast(list[object], raw_row)
             if len(row_list) != expected_cols:
                 raise RoutingError(
                     f"OSRM {field_name}[{row_idx}] length ({len(row_list)}) does not match "
-                    f"destination count ({expected_cols})."
+                    f"destination count ({expected_cols}).",
+                    error_code=GeographicErrorCode.INVALID_RESPONSE,
                 )
             parsed_cells: list[Decimal | None] = []
             for col_idx, cell in enumerate(row_list):
@@ -512,10 +585,16 @@ class OsrmRoutingProvider:
 
         raw_routes = payload.get("routes")
         if not isinstance(raw_routes, list) or not raw_routes:
-            raise RoutingError("OSRM route response contains no routes.")
+            raise RoutingError(
+                "OSRM route response contains no routes.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         first_route_raw = cast(list[object], raw_routes)[0]
         if not isinstance(first_route_raw, dict):
-            raise RoutingError("OSRM route entry must be a JSON object.")
+            raise RoutingError(
+                "OSRM route entry must be a JSON object.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         first_route = cast(dict[str, object], first_route_raw)
 
         distance_meters = _to_non_negative_decimal(
@@ -529,22 +608,26 @@ class OsrmRoutingProvider:
         raw_geometry = first_route.get("geometry")
         if not isinstance(raw_geometry, dict):
             raise RoutingError(
-                "OSRM route entry is missing a GeoJSON 'geometry' object."
+                "OSRM route entry is missing a GeoJSON 'geometry' object.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
         geometry = cast(dict[str, object], raw_geometry)
         if geometry.get("type") != "LineString":
             raise RoutingError(
-                f"OSRM route geometry must have type 'LineString', got {geometry.get('type')!r}."
+                f"OSRM route geometry must have type 'LineString', got {geometry.get('type')!r}.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
         raw_coords = geometry.get("coordinates")
         if not isinstance(raw_coords, list):
             raise RoutingError(
-                "OSRM route geometry must contain at least 2 coordinate positions."
+                "OSRM route geometry must contain at least 2 coordinate positions.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
         coords_list = cast(list[object], raw_coords)
         if len(coords_list) < 2:
             raise RoutingError(
-                "OSRM route geometry must contain at least 2 coordinate positions."
+                "OSRM route geometry must contain at least 2 coordinate positions.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
         route_coordinates = tuple(
             _parse_lon_lat_pair(pos, f"routes[0].geometry.coordinates[{idx}]")
@@ -556,7 +639,8 @@ class OsrmRoutingProvider:
         )
         if snapped_optional is None or any(item is None for item in snapped_optional):
             raise RoutingError(
-                "OSRM route response is missing valid snapped 'waypoints' matching inputs."
+                "OSRM route response is missing valid snapped 'waypoints' matching inputs.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
         snapped_waypoints = tuple(item for item in snapped_optional if item is not None)
 

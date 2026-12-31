@@ -144,3 +144,98 @@ def test_geographic_contracts_package_has_no_provider_or_framework_imports() -> 
                 parts = set(node.module.split("."))
                 assert parts.isdisjoint(_FORBIDDEN_PROVIDER_MODULES)
                 assert not node.module.startswith("app.infrastructure")
+
+
+def _invoke_geocoder_candidates(
+    geocoder: Geocoder,
+    address: str,
+    limit: int = 3,
+) -> tuple[Coordinate, ...]:
+    return tuple(
+        item.coordinate for item in geocoder.geocode_candidates(address, limit=limit)
+    )
+
+
+def test_geoapify_adapter_conforms_to_geocoder_candidates_port() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["limit"] == "3"
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "lat": -11.1806,
+                        "lon": -40.5117,
+                        "formatted": "Rua A, Centro, Jacobina - BA, Brazil",
+                        "rank": {"confidence": 0.9, "match_type": "full_match"},
+                    },
+                    {
+                        "lat": -11.1901,
+                        "lon": -40.5202,
+                        "formatted": "Rua A, Estacao, Jacobina - BA, Brazil",
+                        "rank": {"confidence": 0.72, "match_type": "match_by_street"},
+                    },
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter: Geocoder = GeoapifyGeocoder(api_key="test-key", client=client)
+
+    coords = _invoke_geocoder_candidates(adapter, "Rua A, Jacobina - BA", limit=3)
+    assert coords == (
+        Coordinate(latitude=Decimal("-11.1806"), longitude=Decimal("-40.5117")),
+        Coordinate(latitude=Decimal("-11.1901"), longitude=Decimal("-40.5202")),
+    )
+
+
+def test_geographic_exceptions_default_and_explicit_error_codes() -> None:
+    from app.geographic.exceptions import (
+        GeocodingError,
+        GeographicErrorCode,
+        GeographicProviderError,
+        RoutingError,
+    )
+
+    default_geo = GeocodingError("generic geocoding failure")
+    assert isinstance(default_geo, GeographicProviderError)
+    assert str(default_geo) == "generic geocoding failure"
+    assert default_geo.error_code is GeographicErrorCode.PROVIDER_ERROR
+
+    explicit_route = RoutingError(
+        "no road nearby",
+        error_code=GeographicErrorCode.NO_ROUTABLE_SEGMENT,
+    )
+    assert isinstance(explicit_route, GeographicProviderError)
+    assert explicit_route.error_code is GeographicErrorCode.NO_ROUTABLE_SEGMENT
+
+
+def test_geographic_address_helpers_are_provider_independent_and_reject_pii() -> None:
+    import pytest
+
+    from app.domain.exceptions import DomainValidationError
+    from app.geographic import build_geocoding_address, sanitize_geocoding_address
+    from app.infrastructure.geographic.geoapify import (
+        build_geocoding_address as infra_build_geocoding_address,
+    )
+
+    assert build_geocoding_address is infra_build_geocoding_address
+    assert (
+        sanitize_geocoding_address("  Av.  Orlando  Pires,\t100  ")
+        == "Av. Orlando Pires, 100"
+    )
+    assert (
+        build_geocoding_address(
+            street="Av. Orlando Pires",
+            number="100",
+            city="Jacobina",
+            state="BA",
+        )
+        == "Av. Orlando Pires, 100, Jacobina, BA"
+    )
+
+    with pytest.raises(DomainValidationError, match="email"):
+        build_geocoding_address(
+            street="Av. Orlando Pires",
+            neighborhood="contato@empresa.com.br",
+        )

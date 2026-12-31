@@ -13,12 +13,18 @@ from pydantic import SecretStr
 
 from app.config.settings import Settings
 from app.domain.exceptions import DomainValidationError
+from app.geographic.address import (
+    build_geocoding_address,
+    sanitize_geocoding_address,
+)
 from app.geographic.contracts import Coordinate, GeocodeResult
-from app.geographic.exceptions import GeocodingError
+from app.geographic.exceptions import GeocodingError, GeographicErrorCode
 
-_EMAIL_PATTERN = re.compile(r"\S+@\S+\.\S+")
+__all__ = ["GeoapifyGeocoder", "build_geocoding_address"]
+
 _WHITESPACE_PATTERN = re.compile(r"\s+")
 _MAX_TIMEOUT_SECONDS = 120.0
+_MAX_GEOCODE_LIMIT = 10
 
 
 def _ensure_required_str(value: object, field_name: str) -> str:
@@ -27,56 +33,12 @@ def _ensure_required_str(value: object, field_name: str) -> str:
     return _WHITESPACE_PATTERN.sub(" ", value.strip())
 
 
-def _ensure_optional_address_part(value: object, field_name: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise DomainValidationError(f"{field_name} must be a string or None.")
-    cleaned = _WHITESPACE_PATTERN.sub(" ", value.strip())
-    return cleaned if cleaned else None
-
-
 def _ensure_optional_client(value: object) -> httpx.Client | None:
     if value is None:
         return None
     if not isinstance(value, httpx.Client):
         raise DomainValidationError("client must be an httpx.Client or None.")
     return value
-
-
-def build_geocoding_address(
-    *,
-    street: str,
-    number: str | None = None,
-    neighborhood: str | None = None,
-    city: str | None = None,
-    state: str | None = None,
-    postal_code: str | None = None,
-    country: str | None = None,
-) -> str:
-    """Build a sanitized postal address string containing only geographic fields.
-
-    Intentionally excludes personal or delivery metadata such as recipient name,
-    phone number, tax ID, or delivery instructions.
-    """
-    street_part = _ensure_required_str(street, "street")
-    clean_number = _ensure_optional_address_part(number, "number")
-    if clean_number is not None:
-        street_part = f"{street_part}, {clean_number}"
-
-    parts: list[str] = [street_part]
-    for field_name, raw_value in (
-        ("neighborhood", neighborhood),
-        ("city", city),
-        ("state", state),
-        ("postal_code", postal_code),
-        ("country", country),
-    ):
-        cleaned = _ensure_optional_address_part(raw_value, field_name)
-        if cleaned is not None:
-            parts.append(cleaned)
-
-    return ", ".join(parts)
 
 
 def _validate_base_url(value: object) -> str:
@@ -107,16 +69,38 @@ def _validate_timeout(value: object) -> float:
     return float(value)
 
 
+def _validate_limit(value: object) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value < 1
+        or value > _MAX_GEOCODE_LIMIT
+    ):
+        raise DomainValidationError(
+            f"limit must be an integer between 1 and {_MAX_GEOCODE_LIMIT} inclusive."
+        )
+    return value
+
+
 def _to_decimal(value: object, field_name: str) -> Decimal:
     if isinstance(value, bool):
-        raise GeocodingError(f"Geoapify field {field_name!r} cannot be a boolean.")
+        raise GeocodingError(
+            f"Geoapify field {field_name!r} cannot be a boolean.",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
+        )
     if isinstance(value, Decimal):
         if not value.is_finite():
-            raise GeocodingError(f"Geoapify field {field_name!r} must be finite.")
+            raise GeocodingError(
+                f"Geoapify field {field_name!r} must be finite.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         return value
     if isinstance(value, int):
         return Decimal(value)
-    raise GeocodingError(f"Geoapify field {field_name!r} must be a JSON number.")
+    raise GeocodingError(
+        f"Geoapify field {field_name!r} must be a JSON number.",
+        error_code=GeographicErrorCode.INVALID_RESPONSE,
+    )
 
 
 def _to_optional_decimal(value: object, field_name: str) -> Decimal | None:
@@ -129,7 +113,10 @@ def _to_optional_str(value: object, field_name: str) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise GeocodingError(f"Geoapify field {field_name!r} must be a string.")
+        raise GeocodingError(
+            f"Geoapify field {field_name!r} must be a string.",
+            error_code=GeographicErrorCode.INVALID_RESPONSE,
+        )
     stripped = value.strip()
     return stripped if stripped else None
 
@@ -137,11 +124,13 @@ def _to_optional_str(value: object, field_name: str) -> str | None:
 class GeoapifyGeocoder:
     """Geoapify Forward Geocoding adapter implementing the Geocoder port.
 
-    Uses ``GET /v1/geocode/search`` with ``format=json`` and ``limit=1``.
-    Credentials are never included in repr output, logs, or raised exceptions.
+    Uses ``GET /v1/geocode/search`` with ``format=json`` and supports both
+    single-match lookup (``geocode``, ``limit=1``) and multi-candidate lookup
+    (``geocode_candidates``, ``limit=1..10``). Credentials are never included
+    in repr output, logs, or raised exceptions.
 
     Note: Geoapify's asynchronous Batch Geocoding API is not implemented in
-    Phase 1; ``_sanitize_address`` and ``_parse_result_item`` are isolated so
+    Phase 1/2; ``_sanitize_address`` and ``_parse_result_item`` are isolated so
     future batch support can reuse the exact same validation and parsing pipeline.
     """
 
@@ -179,7 +168,8 @@ class GeoapifyGeocoder:
         """Instantiate GeoapifyGeocoder from centralized application Settings."""
         if settings.geoapify_api_key is None:
             raise GeocodingError(
-                "GEOAPIFY_API_KEY is not configured in application settings."
+                "GEOAPIFY_API_KEY is not configured in application settings.",
+                error_code=GeographicErrorCode.PROVIDER_UNCONFIGURED,
             )
         return cls(
             api_key=settings.geoapify_api_key,
@@ -212,19 +202,15 @@ class GeoapifyGeocoder:
 
     @staticmethod
     def _sanitize_address(address: object) -> str:
-        if not isinstance(address, str) or not address.strip():
-            raise DomainValidationError("address must be a non-empty string.")
-        normalized = _WHITESPACE_PATTERN.sub(" ", address.strip())
-        if _EMAIL_PATTERN.search(normalized):
-            raise DomainValidationError(
-                "address must contain only geographic fields, without email addresses."
-            )
-        return normalized
+        return sanitize_geocoding_address(address)
 
     @staticmethod
     def _parse_result_item(query: str, raw_item: object) -> GeocodeResult:
         if not isinstance(raw_item, dict):
-            raise GeocodingError("Geoapify result item must be a JSON object.")
+            raise GeocodingError(
+                "Geoapify result item must be a JSON object.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         item = cast(dict[str, object], raw_item)
 
         latitude = _to_decimal(item.get("lat"), "lat")
@@ -232,14 +218,18 @@ class GeoapifyGeocoder:
         formatted = _to_optional_str(item.get("formatted"), "formatted")
         if formatted is None:
             raise GeocodingError(
-                "Geoapify result item is missing a non-empty 'formatted' address."
+                "Geoapify result item is missing a non-empty 'formatted' address.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             )
 
         raw_rank = item.get("rank")
         rank: dict[str, object] = {}
         if raw_rank is not None:
             if not isinstance(raw_rank, dict):
-                raise GeocodingError("Geoapify field 'rank' must be a JSON object.")
+                raise GeocodingError(
+                    "Geoapify field 'rank' must be a JSON object.",
+                    error_code=GeographicErrorCode.INVALID_RESPONSE,
+                )
             rank = cast(dict[str, object], raw_rank)
 
         confidence = _to_optional_decimal(rank.get("confidence"), "rank.confidence")
@@ -277,12 +267,13 @@ class GeoapifyGeocoder:
             )
         except DomainValidationError as exc:
             raise GeocodingError(
-                f"Geoapify returned invalid geographic values: {exc}"
+                f"Geoapify returned invalid geographic values: {exc}",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             ) from None
 
-    def geocode(self, address: str) -> GeocodeResult | None:
-        """Geocode a single postal address string using Geoapify Search API."""
+    def _search(self, address: str, *, limit: int) -> tuple[GeocodeResult, ...]:
         sanitized = self._sanitize_address(address)
+        validated_limit = _validate_limit(limit)
         url = f"{self._base_url}/v1/geocode/search"
 
         try:
@@ -291,7 +282,7 @@ class GeoapifyGeocoder:
                 params={
                     "text": sanitized,
                     "format": "json",
-                    "limit": "1",
+                    "limit": str(validated_limit),
                     "apiKey": self._api_key,
                 },
                 timeout=self._timeout_seconds,
@@ -299,40 +290,76 @@ class GeoapifyGeocoder:
         except httpx.TimeoutException:
             # Do not chain the raw httpx exception because its request URL holds apiKey.
             raise GeocodingError(
-                f"Geoapify geocoding request timed out after {self._timeout_seconds}s."
+                f"Geoapify geocoding request timed out after {self._timeout_seconds}s.",
+                error_code=GeographicErrorCode.PROVIDER_TIMEOUT,
             ) from None
         except httpx.HTTPError as exc:
             raise GeocodingError(
-                f"Geoapify geocoding request failed ({type(exc).__name__})."
+                f"Geoapify geocoding request failed ({type(exc).__name__}).",
+                error_code=GeographicErrorCode.PROVIDER_UNAVAILABLE,
             ) from None
 
         if response.status_code in {401, 403}:
             raise GeocodingError(
-                f"Geoapify authentication failed with HTTP {response.status_code}."
+                f"Geoapify authentication failed with HTTP {response.status_code}.",
+                error_code=GeographicErrorCode.PROVIDER_AUTH_FAILED,
             )
         if response.status_code == 429:
-            raise GeocodingError("Geoapify rate limit exceeded (HTTP 429).")
+            raise GeocodingError(
+                "Geoapify rate limit exceeded (HTTP 429).",
+                error_code=GeographicErrorCode.PROVIDER_RATE_LIMITED,
+            )
+        if response.status_code >= 500:
+            raise GeocodingError(
+                f"Geoapify geocoding request failed with HTTP {response.status_code}.",
+                error_code=GeographicErrorCode.PROVIDER_UNAVAILABLE,
+            )
         if response.status_code >= 400:
             raise GeocodingError(
-                f"Geoapify geocoding request failed with HTTP {response.status_code}."
+                f"Geoapify geocoding request failed with HTTP {response.status_code}.",
+                error_code=GeographicErrorCode.PROVIDER_ERROR,
             )
 
         try:
             payload: object = json.loads(response.text, parse_float=Decimal)
         except ValueError, TypeError:
             raise GeocodingError(
-                "Geoapify returned a non-JSON response payload."
+                "Geoapify returned a non-JSON response payload.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
             ) from None
 
         if not isinstance(payload, dict):
-            raise GeocodingError("Geoapify response root must be a JSON object.")
+            raise GeocodingError(
+                "Geoapify response root must be a JSON object.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         payload_dict = cast(dict[str, object], payload)
 
         results = payload_dict.get("results")
         if not isinstance(results, list):
-            raise GeocodingError("Geoapify response is missing a valid 'results' list.")
+            raise GeocodingError(
+                "Geoapify response is missing a valid 'results' list.",
+                error_code=GeographicErrorCode.INVALID_RESPONSE,
+            )
         results_list = cast(list[object], results)
         if not results_list:
-            return None
+            return ()
 
-        return self._parse_result_item(sanitized, results_list[0])
+        return tuple(
+            self._parse_result_item(sanitized, item)
+            for item in results_list[:validated_limit]
+        )
+
+    def geocode(self, address: str) -> GeocodeResult | None:
+        """Geocode a single postal address string using Geoapify Search API (limit=1)."""
+        candidates = self._search(address, limit=1)
+        return candidates[0] if candidates else None
+
+    def geocode_candidates(
+        self,
+        address: str,
+        *,
+        limit: int = 5,
+    ) -> tuple[GeocodeResult, ...]:
+        """Return up to ``limit`` candidate geocoding matches for human disambiguation."""
+        return self._search(address, limit=limit)

@@ -1,244 +1,365 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   HVRP_SMALL_V1_METADATA,
   HVRP_SMALL_V1_REFERENCE_RESPONSE,
   cloneBenchmarkRequest,
-} from "../data/benchmarkHvrpSmallV1";
-import { ApiClientError } from "../services/httpClient";
-import { runOptimization } from "../services/reviaApi";
+} from '../data/benchmarkHvrpSmallV1'
+import { ApiClientError } from '../services/httpClient'
+import { runOptimization } from '../services/reviaApi'
 import type {
   FirstSolutionStrategy,
   LocalSearchStrategy,
   OptimizationRequest,
   OptimizationResponse,
-} from "../types/optimization";
+} from '../types/optimization'
 import type {
   DeckTab,
   MobileDriverTab,
+  NullableTravelMatrix,
   OptimizationExecutionError,
   OptimizationRunPhase,
   ResultSource,
   RouteLegViewModel,
   RouteViewModel,
   StudioSelection,
-} from "../types/workspace";
+  WorkspaceMode,
+} from '../types/workspace'
+import {
+  GEOGRAPHIC_SCENARIO_METADATA,
+  computeGeographicSchematicPositions,
+  toGeographicOptimizationProjection,
+} from '../utils/geographicViewModel'
 import {
   buildRouteViewModels,
   computeScenarioTotals,
   computeSchematicPositions,
   findAsymmetricPairs,
   getVehicleIdentityMap,
-} from "../utils/hvrpViewModel";
+} from '../utils/hvrpViewModel'
+import { useGeographicPlanning } from './useGeographicPlanning'
 
 function toExecutionError(error: unknown): OptimizationExecutionError {
   if (error instanceof ApiClientError) {
     const details = error.validationIssues.map((issue) => {
-      const path = issue.loc.join(".");
-      return path ? `${path}: ${issue.msg}` : issue.msg;
-    });
+      const path = issue.loc.join('.')
+      return path ? `${path}: ${issue.msg}` : issue.msg
+    })
     return {
       message: error.message,
       code: error.code,
       status: error.status,
       details,
-    };
+    }
   }
   return {
-    message: "Unexpected error while executing optimization.",
-    code: "unexpected_error",
+    message: 'Unexpected error while executing optimization.',
+    code: 'unexpected_error',
     status: null,
     details: [],
-  };
+  }
 }
 
 export function useOptimizationWorkspace() {
-  const [scenario, setScenario] = useState<OptimizationRequest>(() =>
-    cloneBenchmarkRequest(),
-  );
-  const [isScenarioModified, setIsScenarioModified] = useState(false);
-  const [response, setResponse] = useState<OptimizationResponse | null>(null);
-  const [resultSource, setResultSource] = useState<ResultSource>("none");
-  const [runPhase, setRunPhase] = useState<OptimizationRunPhase>("idle");
-  const [executionError, setExecutionError] =
-    useState<OptimizationExecutionError | null>(null);
-  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
+  const [workspaceMode, setWorkspaceModeState] =
+    useState<WorkspaceMode>('synthetic_benchmark')
 
-  const [focusMap, setFocusMap] = useState(false);
-  const [activeTab, setActiveTab] = useState<DeckTab>("ribbons");
-  const [mobileTab, setMobileTab] = useState<MobileDriverTab>("route");
-  const [mobileVehicleId, setMobileVehicleId] = useState<string>("V1");
+  // Synthetic benchmark workspace state (preserved intact)
+  const [syntheticScenario, setSyntheticScenario] =
+    useState<OptimizationRequest>(() => cloneBenchmarkRequest())
+  const [isSyntheticModified, setIsSyntheticModified] = useState(false)
+  const [syntheticResponse, setSyntheticResponse] =
+    useState<OptimizationResponse | null>(null)
+  const [syntheticResultSource, setSyntheticResultSource] =
+    useState<ResultSource>('none')
+  const [syntheticRunPhase, setSyntheticRunPhase] =
+    useState<OptimizationRunPhase>('idle')
+  const [syntheticExecutionError, setSyntheticExecutionError] =
+    useState<OptimizationExecutionError | null>(null)
+  const [syntheticLastLatencyMs, setSyntheticLastLatencyMs] = useState<
+    number | null
+  >(null)
+
+  // Geographic planning workspace state (dedicated hook)
+  const geographic = useGeographicPlanning()
+
+  // Shared presentation state
+  const [focusMap, setFocusMap] = useState(false)
+  const [activeTab, setActiveTab] = useState<DeckTab>('ribbons')
+  const [mobileTab, setMobileTab] = useState<MobileDriverTab>('route')
+  const [mobileVehicleId, setMobileVehicleId] = useState<string>('V1')
   const [selection, setSelection] = useState<StudioSelection>({
     vehicleId: null,
     nodeId: null,
     legId: null,
-  });
+  })
   const [expandedVehicles, setExpandedVehicles] = useState<
     Readonly<Record<string, boolean>>
-  >({});
-  const [animateRoutes, setAnimateRoutes] = useState(false);
+  >({})
+  const [animateRoutes, setAnimateRoutes] = useState(false)
 
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const animationTimerRef = useRef<number | null>(null);
+  const syntheticAbortControllerRef = useRef<AbortController | null>(null)
+  const animationTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     return () => {
-      abortControllerRef.current?.abort();
+      syntheticAbortControllerRef.current?.abort()
       if (animationTimerRef.current !== null) {
-        window.clearTimeout(animationTimerRef.current);
+        window.clearTimeout(animationTimerRef.current)
       }
-    };
-  }, []);
+    }
+  }, [])
+
+  const isGeographicMode = workspaceMode === 'geographic'
+
+  const geographicScenarioProjection = useMemo(
+    () =>
+      toGeographicOptimizationProjection(
+        geographic.draft,
+        geographic.matrixState.matrix,
+      ),
+    [geographic.draft, geographic.matrixState.matrix],
+  )
+
+  const scenario = isGeographicMode
+    ? geographicScenarioProjection
+    : syntheticScenario
+  const response = isGeographicMode ? geographic.response : syntheticResponse
+  const resultSource: ResultSource = isGeographicMode
+    ? geographic.response
+      ? 'live_api'
+      : 'none'
+    : syntheticResultSource
+  const runPhase = isGeographicMode ? geographic.runPhase : syntheticRunPhase
+  const executionError = isGeographicMode
+    ? geographic.executionError
+    : syntheticExecutionError
+  const lastLatencyMs = isGeographicMode
+    ? geographic.lastLatencyMs
+    : syntheticLastLatencyMs
+  const isScenarioModified = isGeographicMode
+    ? geographic.isModified
+    : isSyntheticModified
+  const metadata = isGeographicMode
+    ? GEOGRAPHIC_SCENARIO_METADATA
+    : HVRP_SMALL_V1_METADATA
+  const enrichment = isGeographicMode ? geographic.enrichment : null
+
+  const activeMatrix: NullableTravelMatrix | null = isGeographicMode
+    ? geographic.matrixState.matrix
+    : syntheticScenario.travel_matrix
 
   const routes: readonly RouteViewModel[] = useMemo(
     () => buildRouteViewModels(scenario, response),
     [scenario, response],
-  );
+  )
 
   const allLegs: readonly RouteLegViewModel[] = useMemo(
     () => routes.flatMap((route) => route.legs),
     [routes],
-  );
+  )
 
   const scenarioTotals = useMemo(
     () => computeScenarioTotals(scenario),
     [scenario],
-  );
+  )
 
   const vehicleIdentityMap = useMemo(
     () => getVehicleIdentityMap(scenario.vehicles),
     [scenario.vehicles],
-  );
+  )
 
   const nodePositions = useMemo(
-    () => computeSchematicPositions(scenario),
-    [scenario],
-  );
+    () =>
+      isGeographicMode
+        ? computeGeographicSchematicPositions(geographic.draft)
+        : computeSchematicPositions(syntheticScenario),
+    [isGeographicMode, geographic.draft, syntheticScenario],
+  )
 
   const asymmetricPairs = useMemo(
-    () => findAsymmetricPairs(scenario.travel_matrix),
-    [scenario.travel_matrix],
-  );
+    () => (activeMatrix ? findAsymmetricPairs(activeMatrix) : []),
+    [activeMatrix],
+  )
 
   const triggerRouteDrawAnimation = useCallback(() => {
     if (animationTimerRef.current !== null) {
-      window.clearTimeout(animationTimerRef.current);
+      window.clearTimeout(animationTimerRef.current)
     }
-    setAnimateRoutes(true);
+    setAnimateRoutes(true)
     animationTimerRef.current = window.setTimeout(() => {
-      setAnimateRoutes(false);
-      animationTimerRef.current = null;
-    }, 620);
-  }, []);
+      setAnimateRoutes(false)
+      animationTimerRef.current = null
+    }, 620)
+  }, [])
 
-  const executeOptimization = useCallback(async () => {
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    setRunPhase("running");
-    setExecutionError(null);
-    setSelection({ vehicleId: null, nodeId: null, legId: null });
-
-    const startedAt = performance.now();
-    try {
-      const apiResponse = await runOptimization(scenario, controller.signal);
-      if (controller.signal.aborted) {
-        return;
-      }
-      const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
-      setResponse(apiResponse);
-      setResultSource("live_api");
-      setRunPhase("idle");
-      setLastLatencyMs(elapsed);
-
-      const firstRoute = apiResponse.routes[0];
+  const applyPostOptimizationSelection = useCallback(
+    (apiResponse: OptimizationResponse) => {
+      const firstRoute = apiResponse.routes[0]
       if (firstRoute) {
-        setMobileVehicleId(firstRoute.vehicle_id);
-        const defaultLegIndex = firstRoute.stops.length > 1 ? 1 : 0;
+        setMobileVehicleId(firstRoute.vehicle_id)
+        const defaultLegIndex = firstRoute.stops.length > 1 ? 1 : 0
         setSelection({
           vehicleId: null,
           nodeId: null,
           legId: `${firstRoute.vehicle_id}-${defaultLegIndex}`,
-        });
+        })
       }
-      triggerRouteDrawAnimation();
+      triggerRouteDrawAnimation()
+    },
+    [triggerRouteDrawAnimation],
+  )
+
+  const switchWorkspaceMode = useCallback(
+    (nextMode: WorkspaceMode) => {
+      if (nextMode === workspaceMode) {
+        return
+      }
+      setWorkspaceModeState(nextMode)
+      setSelection({ vehicleId: null, nodeId: null, legId: null })
+      if (nextMode === 'synthetic_benchmark') {
+        setActiveTab((previous) =>
+          previous === 'locations' ? 'ribbons' : previous,
+        )
+      } else if (!geographic.readiness.isOptimizationReady) {
+        setFocusMap(false)
+        setActiveTab('locations')
+      }
+    },
+    [geographic.readiness.isOptimizationReady, workspaceMode],
+  )
+
+  const executeSyntheticOptimization = useCallback(async () => {
+    syntheticAbortControllerRef.current?.abort()
+    const controller = new AbortController()
+    syntheticAbortControllerRef.current = controller
+
+    setSyntheticRunPhase('running')
+    setSyntheticExecutionError(null)
+    setSelection({ vehicleId: null, nodeId: null, legId: null })
+
+    const startedAt = performance.now()
+    try {
+      const apiResponse = await runOptimization(
+        syntheticScenario,
+        controller.signal,
+      )
+      if (controller.signal.aborted) {
+        return
+      }
+      const elapsed = Math.max(1, Math.round(performance.now() - startedAt))
+      setSyntheticResponse(apiResponse)
+      setSyntheticResultSource('live_api')
+      setSyntheticRunPhase('idle')
+      setSyntheticLastLatencyMs(elapsed)
+      applyPostOptimizationSelection(apiResponse)
     } catch (error: unknown) {
       if (controller.signal.aborted) {
-        return;
+        return
       }
-      setRunPhase("error");
-      setExecutionError(toExecutionError(error));
+      setSyntheticRunPhase('error')
+      setSyntheticExecutionError(toExecutionError(error))
     }
-  }, [scenario, triggerRouteDrawAnimation]);
+  }, [applyPostOptimizationSelection, syntheticScenario])
+
+  const executeOptimization = useCallback(async () => {
+    if (isGeographicMode) {
+      setSelection({ vehicleId: null, nodeId: null, legId: null })
+      await geographic.executeOptimization(applyPostOptimizationSelection)
+      return
+    }
+    await executeSyntheticOptimization()
+  }, [
+    applyPostOptimizationSelection,
+    executeSyntheticOptimization,
+    geographic,
+    isGeographicMode,
+  ])
 
   const loadReferencePreview = useCallback(() => {
-    abortControllerRef.current?.abort();
-    const freshBenchmark = cloneBenchmarkRequest();
-    setScenario(freshBenchmark);
-    setIsScenarioModified(false);
-    setResponse(HVRP_SMALL_V1_REFERENCE_RESPONSE);
-    setResultSource("reference_preview");
-    setRunPhase("idle");
-    setExecutionError(null);
-    setLastLatencyMs(null);
-    setMobileVehicleId("V1");
-    setSelection({ vehicleId: null, nodeId: null, legId: "V1-1" });
-    triggerRouteDrawAnimation();
-  }, [triggerRouteDrawAnimation]);
+    syntheticAbortControllerRef.current?.abort()
+    setWorkspaceModeState('synthetic_benchmark')
+    const freshBenchmark = cloneBenchmarkRequest()
+    setSyntheticScenario(freshBenchmark)
+    setIsSyntheticModified(false)
+    setSyntheticResponse(HVRP_SMALL_V1_REFERENCE_RESPONSE)
+    setSyntheticResultSource('reference_preview')
+    setSyntheticRunPhase('idle')
+    setSyntheticExecutionError(null)
+    setSyntheticLastLatencyMs(null)
+    setMobileVehicleId('V1')
+    setSelection({ vehicleId: null, nodeId: null, legId: 'V1-1' })
+    setActiveTab((previous) =>
+      previous === 'locations' ? 'ribbons' : previous,
+    )
+    triggerRouteDrawAnimation()
+  }, [triggerRouteDrawAnimation])
 
   const clearResult = useCallback(() => {
-    abortControllerRef.current?.abort();
-    setResponse(null);
-    setResultSource("none");
-    setRunPhase("idle");
-    setExecutionError(null);
-    setLastLatencyMs(null);
-    setSelection({ vehicleId: null, nodeId: null, legId: null });
-  }, []);
+    setSelection({ vehicleId: null, nodeId: null, legId: null })
+    if (isGeographicMode) {
+      geographic.clearResult()
+      return
+    }
+    syntheticAbortControllerRef.current?.abort()
+    setSyntheticResponse(null)
+    setSyntheticResultSource('none')
+    setSyntheticRunPhase('idle')
+    setSyntheticExecutionError(null)
+    setSyntheticLastLatencyMs(null)
+  }, [geographic, isGeographicMode])
 
   const resetToBenchmark = useCallback(() => {
-    abortControllerRef.current?.abort();
-    setScenario(cloneBenchmarkRequest());
-    setIsScenarioModified(false);
-    setResponse(null);
-    setResultSource("none");
-    setRunPhase("idle");
-    setExecutionError(null);
-    setLastLatencyMs(null);
-    setSelection({ vehicleId: null, nodeId: null, legId: null });
-  }, []);
-
-  const invalidateStaleResult = useCallback(() => {
-    setIsScenarioModified(true);
-    if (resultSource !== "none") {
-      setResponse(null);
-      setResultSource("none");
-      setSelection({ vehicleId: null, nodeId: null, legId: null });
+    setSelection({ vehicleId: null, nodeId: null, legId: null })
+    if (isGeographicMode) {
+      geographic.resetDraft()
+      return
     }
-    setExecutionError(null);
-    setRunPhase("idle");
-  }, [resultSource]);
+    syntheticAbortControllerRef.current?.abort()
+    setSyntheticScenario(cloneBenchmarkRequest())
+    setIsSyntheticModified(false)
+    setSyntheticResponse(null)
+    setSyntheticResultSource('none')
+    setSyntheticRunPhase('idle')
+    setSyntheticExecutionError(null)
+    setSyntheticLastLatencyMs(null)
+  }, [geographic, isGeographicMode])
+
+  const invalidateSyntheticStaleResult = useCallback(() => {
+    setIsSyntheticModified(true)
+    if (syntheticResultSource !== 'none') {
+      setSyntheticResponse(null)
+      setSyntheticResultSource('none')
+      setSelection({ vehicleId: null, nodeId: null, legId: null })
+    }
+    setSyntheticExecutionError(null)
+    setSyntheticRunPhase('idle')
+  }, [syntheticResultSource])
 
   const updateVehicleField = useCallback(
     (
       vehicleId: string,
-      field: "capacity" | "fixed_cost" | "variable_cost",
+      field: 'capacity' | 'fixed_cost' | 'variable_cost',
       value: string,
     ) => {
-      setScenario((previous) => ({
+      if (isGeographicMode) {
+        geographic.updateVehicleField(vehicleId, field, value)
+        setSelection({ vehicleId: null, nodeId: null, legId: null })
+        return
+      }
+      setSyntheticScenario((previous) => ({
         ...previous,
         vehicles: previous.vehicles.map((vehicle) => {
           if (vehicle.vehicle_id !== vehicleId) {
-            return vehicle;
+            return vehicle
           }
-          if (field === "capacity") {
+          if (field === 'capacity') {
             return {
               ...vehicle,
               capacity: { ...vehicle.capacity, value },
-            };
+            }
           }
-          if (field === "fixed_cost") {
+          if (field === 'fixed_cost') {
             return {
               ...vehicle,
               cost_profile: {
@@ -248,7 +369,7 @@ export function useOptimizationWorkspace() {
                   amount: value,
                 },
               },
-            };
+            }
           }
           return {
             ...vehicle,
@@ -259,39 +380,49 @@ export function useOptimizationWorkspace() {
                 amount: value,
               },
             },
-          };
+          }
         }),
-      }));
-      invalidateStaleResult();
+      }))
+      invalidateSyntheticStaleResult()
     },
-    [invalidateStaleResult],
-  );
+    [geographic, invalidateSyntheticStaleResult, isGeographicMode],
+  )
 
   const updateDeliveryDemand = useCallback(
     (deliveryId: string, value: string) => {
-      setScenario((previous) => ({
+      if (isGeographicMode) {
+        geographic.updateDeliveryDemand(deliveryId, value)
+        setSelection({ vehicleId: null, nodeId: null, legId: null })
+        return
+      }
+      setSyntheticScenario((previous) => ({
         ...previous,
         deliveries: previous.deliveries.map((delivery) =>
           delivery.delivery_id === deliveryId
             ? { ...delivery, demand: { ...delivery.demand, value } }
             : delivery,
         ),
-      }));
-      invalidateStaleResult();
+      }))
+      invalidateSyntheticStaleResult()
     },
-    [invalidateStaleResult],
-  );
+    [geographic, invalidateSyntheticStaleResult, isGeographicMode],
+  )
 
   const toggleDeliveryMandatory = useCallback(
     (deliveryId: string) => {
-      setScenario((previous) => {
+      if (isGeographicMode) {
+        geographic.toggleDeliveryMandatory(deliveryId)
+        setSelection({ vehicleId: null, nodeId: null, legId: null })
+        return
+      }
+      setSyntheticScenario((previous) => {
         const target = previous.deliveries.find(
           (delivery) => delivery.delivery_id === deliveryId,
-        );
-        const nextMandatory = target?.is_mandatory === false;
+        )
+        const nextMandatory = target?.is_mandatory === false
         const currency =
-          previous.vehicles[0]?.cost_profile.fixed_cost.currency ?? "BRL";
-        const existingPenalties = previous.penalties ?? {};
+          previous.vehicles[0]?.cost_profile.fixed_cost.currency ?? 'BRL'
+        const existingPenalties = previous.penalties ?? {}
         const nextPenalties: Record<
           string,
           { readonly amount: string; readonly currency: string }
@@ -299,10 +430,10 @@ export function useOptimizationWorkspace() {
           Object.entries(existingPenalties).filter(
             ([key]) => !(nextMandatory && key === deliveryId),
           ),
-        );
+        )
 
         if (!nextMandatory && !nextPenalties[deliveryId]) {
-          nextPenalties[deliveryId] = { amount: "150.00", currency };
+          nextPenalties[deliveryId] = { amount: '150.00', currency }
         }
 
         return {
@@ -314,55 +445,64 @@ export function useOptimizationWorkspace() {
           ),
           penalties:
             Object.keys(nextPenalties).length > 0 ? nextPenalties : undefined,
-        };
-      });
-      invalidateStaleResult();
+        }
+      })
+      invalidateSyntheticStaleResult()
     },
-    [invalidateStaleResult],
-  );
+    [geographic, invalidateSyntheticStaleResult, isGeographicMode],
+  )
 
   const updateDeliveryPenalty = useCallback(
     (deliveryId: string, amount: string) => {
-      setScenario((previous) => {
+      if (isGeographicMode) {
+        geographic.updateDeliveryPenalty(deliveryId, amount)
+        setSelection({ vehicleId: null, nodeId: null, legId: null })
+        return
+      }
+      setSyntheticScenario((previous) => {
         const currency =
-          previous.vehicles[0]?.cost_profile.fixed_cost.currency ?? "BRL";
+          previous.vehicles[0]?.cost_profile.fixed_cost.currency ?? 'BRL'
         return {
           ...previous,
           penalties: {
             ...(previous.penalties ?? {}),
             [deliveryId]: { amount, currency },
           },
-        };
-      });
-      invalidateStaleResult();
+        }
+      })
+      invalidateSyntheticStaleResult()
     },
-    [invalidateStaleResult],
-  );
+    [geographic, invalidateSyntheticStaleResult, isGeographicMode],
+  )
 
   const updateSolverConfig = useCallback(
     (patch: {
-      time_limit_seconds?: number;
-      first_solution_strategy?: FirstSolutionStrategy;
-      local_search_strategy?: LocalSearchStrategy;
+      time_limit_seconds?: number
+      first_solution_strategy?: FirstSolutionStrategy
+      local_search_strategy?: LocalSearchStrategy
     }) => {
-      setScenario((previous) => ({
+      if (isGeographicMode) {
+        geographic.updateSolverConfig(patch)
+        return
+      }
+      setSyntheticScenario((previous) => ({
         ...previous,
         solver_config: {
           ...previous.solver_config,
           ...patch,
         },
-      }));
-      setExecutionError(null);
+      }))
+      setSyntheticExecutionError(null)
     },
-    [],
-  );
+    [geographic, isGeographicMode],
+  )
 
   const selectVehicleFilter = useCallback((vehicleId: string | null) => {
     setSelection((previous) => ({
       ...previous,
       vehicleId,
-    }));
-  }, []);
+    }))
+  }, [])
 
   const selectLeg = useCallback(
     (legId: string | null, linkedNodeId: string | null = null) => {
@@ -370,60 +510,80 @@ export function useOptimizationWorkspace() {
         ...previous,
         legId,
         nodeId: linkedNodeId,
-      }));
+      }))
     },
     [],
-  );
+  )
 
   const selectNode = useCallback(
     (nodeId: string) => {
       setSelection((previous) => {
         if (previous.nodeId === nodeId) {
-          return { ...previous, nodeId: null };
+          return { ...previous, nodeId: null }
         }
         const incomingLeg = allLegs.find(
           (leg) => !leg.isReturn && leg.to === nodeId,
-        );
+        )
         return {
           ...previous,
           nodeId,
           legId: incomingLeg?.id ?? previous.legId,
-        };
-      });
+        }
+      })
     },
     [allLegs],
-  );
+  )
 
   const toggleVehicleExpanded = useCallback((vehicleId: string) => {
     setExpandedVehicles((previous) => ({
       ...previous,
       [vehicleId]: !(previous[vehicleId] ?? true),
-    }));
+    }))
     setSelection((previous) => ({
       ...previous,
       vehicleId: previous.vehicleId === vehicleId ? null : vehicleId,
-    }));
-  }, []);
+    }))
+  }, [])
 
   const clearSelection = useCallback(() => {
-    setSelection({ vehicleId: null, nodeId: null, legId: null });
-  }, []);
+    setSelection({ vehicleId: null, nodeId: null, legId: null })
+  }, [])
+
+  const canOptimize = isGeographicMode
+    ? geographic.readiness.isOptimizationReady
+    : true
+
+  const optimizeDisabledReason = useMemo(() => {
+    if (!isGeographicMode) {
+      return null
+    }
+    const firstIssue = geographic.readiness.issues[0]
+    return firstIssue ? firstIssue.message : null
+  }, [geographic.readiness.issues, isGeographicMode])
 
   return {
-    metadata: HVRP_SMALL_V1_METADATA,
+    workspaceMode,
+    isGeographicMode,
+    switchWorkspaceMode,
+    metadata,
     scenario,
     isScenarioModified,
     response,
+    enrichment,
     resultSource,
     runPhase,
     executionError,
     lastLatencyMs,
+    activeMatrix,
     routes,
     allLegs,
     scenarioTotals,
     vehicleIdentityMap,
     nodePositions,
     asymmetricPairs,
+    canOptimize,
+    optimizeDisabledReason,
+    geographic,
     focusMap,
     setFocusMap,
     activeTab,
@@ -449,5 +609,5 @@ export function useOptimizationWorkspace() {
     toggleDeliveryMandatory,
     updateDeliveryPenalty,
     updateSolverConfig,
-  };
+  }
 }

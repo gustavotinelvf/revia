@@ -1,109 +1,129 @@
-import { useEffect } from "react";
+import { useEffect } from 'react'
 
-import { CostGateLedger } from "./components/studio/CostGateLedger";
-import { DirectedRouteGraph } from "./components/studio/DirectedRouteGraph";
-import { DistanceMatrixView } from "./components/studio/DistanceMatrixView";
-import { HorizonOverlays } from "./components/studio/HorizonOverlays";
-import { ManifestView } from "./components/studio/ManifestView";
-import { MobileDriverView } from "./components/studio/MobileDriverView";
-import { RouteRibbonsView } from "./components/studio/RouteRibbonsView";
-import { ScenarioInputView } from "./components/studio/ScenarioInputView";
-import { StudioSpine } from "./components/studio/StudioSpine";
-import { useBackendHealth } from "./hooks/useBackendHealth";
-import { useOptimizationWorkspace } from "./hooks/useOptimizationWorkspace";
-import type { DeckTab } from "./types/workspace";
+import { CostGateLedger } from './components/studio/CostGateLedger'
+import { DirectedRouteGraph } from './components/studio/DirectedRouteGraph'
+import { DistanceMatrixView } from './components/studio/DistanceMatrixView'
+import { GeographicLocationsPanel } from './components/studio/GeographicLocationsPanel'
+import { HorizonOverlays } from './components/studio/HorizonOverlays'
+import { ManifestView } from './components/studio/ManifestView'
+import { MobileDriverView } from './components/studio/MobileDriverView'
+import { RouteRibbonsView } from './components/studio/RouteRibbonsView'
+import { ScenarioInputView } from './components/studio/ScenarioInputView'
+import { StudioSpine } from './components/studio/StudioSpine'
+import { useBackendHealth } from './hooks/useBackendHealth'
+import { useOptimizationWorkspace } from './hooks/useOptimizationWorkspace'
+import type { DeckTab } from './types/workspace'
 
 export function App() {
-  const { health, refresh: refreshHealth } = useBackendHealth();
-  const ws = useOptimizationWorkspace();
+  const { health, refresh: refreshHealth } = useBackendHealth()
+  const ws = useOptimizationWorkspace()
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
+      const target = event.target as HTMLElement | null
       if (
         target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT")
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT')
       ) {
-        return;
+        return
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
-        return;
+        return
       }
 
-      const key = event.key.toLowerCase();
-      if (key === "f") {
-        ws.setFocusMap((previous) => !previous);
-      } else if (key === "o") {
-        if (health.status !== "unreachable" && ws.runPhase !== "running") {
-          void ws.executeOptimization();
+      const key = event.key.toLowerCase()
+      if (key === 'f') {
+        ws.setFocusMap((previous) => !previous)
+      } else if (key === 'o') {
+        if (
+          health.status !== 'unreachable' &&
+          ws.runPhase !== 'running' &&
+          ws.canOptimize
+        ) {
+          void ws.executeOptimization()
         }
-      } else if (key === "0") {
-        ws.selectVehicleFilter(null);
-      } else if (key === "escape") {
-        ws.clearSelection();
+      } else if (key === '0') {
+        ws.selectVehicleFilter(null)
+      } else if (key === 'escape') {
+        ws.clearSelection()
       } else if (/^[1-9]$/.test(key)) {
-        const index = Number(key) - 1;
-        const vehicle = ws.scenario.vehicles[index];
+        const index = Number(key) - 1
+        const vehicle = ws.scenario.vehicles[index]
         if (vehicle) {
-          ws.selectVehicleFilter(vehicle.vehicle_id);
+          ws.selectVehicleFilter(vehicle.vehicle_id)
         }
       }
-    };
+    }
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [health.status, ws]);
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [health.status, ws])
+
+  const matrixDimension = ws.activeMatrix?.location_ids.length ?? null
 
   const deckTabs: readonly {
-    readonly id: DeckTab;
-    readonly label: string;
-    readonly count: string | number | null;
+    readonly id: DeckTab
+    readonly label: string
+    readonly count: string | number | null
   }[] = [
     {
-      id: "ribbons",
-      label: "Route ribbons",
+      id: 'ribbons',
+      label: 'Route ribbons',
       count: ws.routes.length > 0 ? ws.routes.length : null,
     },
+    ...(ws.isGeographicMode
+      ? [
+          {
+            id: 'locations' as const,
+            label: 'Locations',
+            count: `${ws.geographic.readiness.snappedCount}/${ws.geographic.readiness.totalLocations}`,
+          },
+        ]
+      : []),
     {
-      id: "manifest",
-      label: "Manifest",
+      id: 'manifest',
+      label: 'Manifest',
       count: ws.scenario.deliveries.length,
     },
     {
-      id: "matrix",
-      label: "Distance matrix",
-      count: `${ws.scenario.travel_matrix.location_ids.length}×${ws.scenario.travel_matrix.location_ids.length}`,
+      id: 'matrix',
+      label: 'Distance matrix',
+      count:
+        matrixDimension !== null
+          ? `${matrixDimension}×${matrixDimension}`
+          : '—',
     },
     {
-      id: "scenario",
-      label: "Scenario input",
+      id: 'scenario',
+      label: 'Scenario input',
       count: null,
     },
-  ];
+  ]
 
   return (
     <>
       {/* Desktop & Tablet: ReVia Planning Studio (Terreno · Corredor · Caderno) */}
       <div className="rv-planning">
         <StudioSpine
+          workspaceMode={ws.workspaceMode}
           focusMap={ws.focusMap}
           activeTab={ws.activeTab}
           health={health}
           onSelectAnalysis={() => {
-            ws.setFocusMap(false);
-            ws.setActiveTab("ribbons");
+            ws.setFocusMap(false)
+            ws.setActiveTab('ribbons')
           }}
           onSelectFocusMap={() => ws.setFocusMap(true)}
           onSelectTab={(tab) => {
-            ws.setFocusMap(false);
-            ws.setActiveTab(tab);
+            ws.setFocusMap(false)
+            ws.setActiveTab(tab)
           }}
           onRefreshHealth={refreshHealth}
         />
 
-        <div className={`rv-canvas ${ws.focusMap ? "is-focus" : ""}`}>
+        <div className={`rv-canvas ${ws.focusMap ? 'is-focus' : ''}`}>
           {/* Upper Panoramic Horizon */}
           <section className="rv-horizon" aria-label="Directed route map">
             <DirectedRouteGraph
@@ -120,6 +140,7 @@ export function App() {
             />
 
             <HorizonOverlays
+              workspaceMode={ws.workspaceMode}
               scenarioId={ws.metadata.benchmarkId}
               isScenarioModified={ws.isScenarioModified}
               scenario={ws.scenario}
@@ -132,12 +153,25 @@ export function App() {
               routes={ws.routes}
               allLegs={ws.allLegs}
               selection={ws.selection}
+              canOptimize={ws.canOptimize}
+              optimizeDisabledReason={ws.optimizeDisabledReason}
+              geographicReadiness={
+                ws.isGeographicMode ? ws.geographic.readiness : undefined
+              }
+              geographicLocations={
+                ws.isGeographicMode ? ws.geographic.draft.locations : undefined
+              }
+              onSwitchWorkspaceMode={ws.switchWorkspaceMode}
               onOpenScenario={() => {
-                ws.setFocusMap(false);
-                ws.setActiveTab("scenario");
+                ws.setFocusMap(false)
+                ws.setActiveTab('scenario')
+              }}
+              onOpenLocations={() => {
+                ws.setFocusMap(false)
+                ws.setActiveTab('locations')
               }}
               onOpenAnalysis={() => {
-                ws.setFocusMap(false);
+                ws.setFocusMap(false)
               }}
               onOptimize={() => void ws.executeOptimization()}
               onSelectVehicle={ws.selectVehicleFilter}
@@ -182,7 +216,7 @@ export function App() {
 
             <div className="rv-deck-body">
               <div className="rv-deck-main" role="tabpanel">
-                {ws.activeTab === "ribbons" ? (
+                {ws.activeTab === 'ribbons' ? (
                   <RouteRibbonsView
                     scenario={ws.scenario}
                     response={ws.response}
@@ -196,7 +230,34 @@ export function App() {
                   />
                 ) : null}
 
-                {ws.activeTab === "manifest" ? (
+                {ws.activeTab === 'locations' && ws.isGeographicMode ? (
+                  <GeographicLocationsPanel
+                    locations={ws.geographic.orderedLocations}
+                    readiness={ws.geographic.readiness}
+                    matrixState={ws.geographic.matrixState}
+                    selection={ws.selection}
+                    health={health}
+                    onSelectNode={ws.selectNode}
+                    onUpdateAddressQuery={ws.geographic.updateAddressQuery}
+                    onSearchAddress={(locationId) =>
+                      void ws.geographic.searchLocationAddress(locationId)
+                    }
+                    onConfirmCandidate={ws.geographic.confirmGeocodeCandidate}
+                    onUpdateManualCoordinate={
+                      ws.geographic.updateManualCoordinateInput
+                    }
+                    onConfirmManualCoordinates={
+                      ws.geographic.confirmManualCoordinates
+                    }
+                    onResnapLocation={ws.geographic.resnapLocation}
+                    onAddDelivery={ws.geographic.addDelivery}
+                    onRemoveDelivery={ws.geographic.removeDelivery}
+                    onBuildMatrix={() => void ws.geographic.buildMatrix()}
+                    onResetDraft={ws.geographic.resetDraft}
+                  />
+                ) : null}
+
+                {ws.activeTab === 'manifest' ? (
                   <ManifestView
                     scenario={ws.scenario}
                     scenarioTotals={ws.scenarioTotals}
@@ -210,9 +271,20 @@ export function App() {
                   />
                 ) : null}
 
-                {ws.activeTab === "matrix" ? (
+                {ws.activeTab === 'matrix' ? (
                   <DistanceMatrixView
-                    matrix={ws.scenario.travel_matrix}
+                    workspaceMode={ws.workspaceMode}
+                    matrix={ws.activeMatrix}
+                    geographicMatrix={
+                      ws.isGeographicMode
+                        ? ws.geographic.matrixState.matrix
+                        : null
+                    }
+                    matrixPhase={ws.geographic.matrixState.phase}
+                    matrixIsStale={ws.geographic.matrixState.isStale}
+                    matrixError={ws.geographic.matrixState.error}
+                    isMatrixReady={ws.geographic.readiness.isMatrixReady}
+                    health={health}
                     asymmetricPairs={ws.asymmetricPairs}
                     allLegs={ws.allLegs}
                     vehicleIdentityMap={ws.vehicleIdentityMap}
@@ -220,11 +292,16 @@ export function App() {
                     metadata={ws.metadata}
                     isScenarioModified={ws.isScenarioModified}
                     onSelectLeg={(legId) => ws.selectLeg(legId, null)}
+                    onBuildGeographicMatrix={() =>
+                      void ws.geographic.buildMatrix()
+                    }
+                    onOpenLocations={() => ws.setActiveTab('locations')}
                   />
                 ) : null}
 
-                {ws.activeTab === "scenario" ? (
+                {ws.activeTab === 'scenario' ? (
                   <ScenarioInputView
+                    workspaceMode={ws.workspaceMode}
                     scenario={ws.scenario}
                     scenarioTotals={ws.scenarioTotals}
                     vehicleIdentityMap={ws.vehicleIdentityMap}
@@ -235,6 +312,19 @@ export function App() {
                     onToggleDeliveryMandatory={ws.toggleDeliveryMandatory}
                     onUpdateDeliveryPenalty={ws.updateDeliveryPenalty}
                     onUpdateSolverConfig={ws.updateSolverConfig}
+                    onAddVehicle={
+                      ws.isGeographicMode ? ws.geographic.addVehicle : undefined
+                    }
+                    onRemoveVehicle={
+                      ws.isGeographicMode
+                        ? ws.geographic.removeVehicle
+                        : undefined
+                    }
+                    onOpenLocations={
+                      ws.isGeographicMode
+                        ? () => ws.setActiveTab('locations')
+                        : undefined
+                    }
                     onLoadReferencePreview={ws.loadReferencePreview}
                     onResetToBenchmark={ws.resetToBenchmark}
                     onClearResult={ws.clearResult}
@@ -247,7 +337,9 @@ export function App() {
                 aria-label="Operational cost and Gate 3 validation ledger"
               >
                 <CostGateLedger
+                  workspaceMode={ws.workspaceMode}
                   response={ws.response}
+                  enrichment={ws.enrichment}
                   routes={ws.routes}
                   resultSource={ws.resultSource}
                   runPhase={ws.runPhase}
@@ -284,7 +376,7 @@ export function App() {
         onRefreshHealth={refreshHealth}
       />
     </>
-  );
+  )
 }
 
-export default App;
+export default App

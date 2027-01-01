@@ -1,7 +1,4 @@
-import type {
-  VehicleShape,
-  VehicleVisualIdentity,
-} from "../../types/workspace";
+import type { VehicleShape, VehicleVisualIdentity } from '../../types/workspace'
 
 export function BrandMarkIcon({ size = 16 }: { readonly size?: number }) {
   return (
@@ -24,7 +21,7 @@ export function BrandMarkIcon({ size = 16 }: { readonly size?: number }) {
       />
       <circle cx="8" cy="8" r="2" fill="currentColor" />
     </svg>
-  );
+  )
 }
 
 export function AnalysisIcon() {
@@ -43,7 +40,7 @@ export function AnalysisIcon() {
       <path d="M3 13h18" />
       <path d="M7 17h6" />
     </svg>
-  );
+  )
 }
 
 export function MapIcon() {
@@ -63,7 +60,7 @@ export function MapIcon() {
       <path d="M9 4v14" />
       <path d="M15 6v14" />
     </svg>
-  );
+  )
 }
 
 export function ManifestIcon() {
@@ -85,7 +82,7 @@ export function ManifestIcon() {
       <path d="M4 12h.01" />
       <path d="M4 18h.01" />
     </svg>
-  );
+  )
 }
 
 export function MatrixIcon() {
@@ -104,7 +101,7 @@ export function MatrixIcon() {
       <rect x="3" y="14" width="7" height="7" rx="1" />
       <rect x="14" y="14" width="7" height="7" rx="1" />
     </svg>
-  );
+  )
 }
 
 export function ScenarioIcon() {
@@ -123,7 +120,7 @@ export function ScenarioIcon() {
       <path d="m2 17 10 5 10-5" />
       <path d="m2 12 10 5 10-5" />
     </svg>
-  );
+  )
 }
 
 export function ShieldIcon() {
@@ -142,7 +139,26 @@ export function ShieldIcon() {
       <path d="M9 12l2 2 4-4" />
       <path d="M12 3l8 4v5c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V7l8-4z" />
     </svg>
-  );
+  )
+}
+
+export function LocationPinIcon() {
+  return (
+    <svg
+      width="17"
+      height="17"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z" />
+      <circle cx="12" cy="11" r="2.2" />
+    </svg>
+  )
 }
 
 export function VehicleShapeMark({
@@ -150,44 +166,44 @@ export function VehicleShapeMark({
   color,
   size = 9,
 }: {
-  readonly shape: VehicleShape;
-  readonly color: string;
-  readonly size?: number;
+  readonly shape: VehicleShape
+  readonly color: string
+  readonly size?: number
 }) {
-  if (shape === "circle") {
+  if (shape === 'circle') {
     return (
       <svg width={size} height={size} viewBox="0 0 10 10" aria-hidden="true">
         <circle cx="5" cy="5" r="4.5" fill={color} />
       </svg>
-    );
+    )
   }
-  if (shape === "square") {
+  if (shape === 'square') {
     return (
       <svg width={size} height={size} viewBox="0 0 10 10" aria-hidden="true">
         <rect x="0.8" y="0.8" width="8.4" height="8.4" rx="1.8" fill={color} />
       </svg>
-    );
+    )
   }
-  if (shape === "diamond") {
+  if (shape === 'diamond') {
     return (
       <svg width={size} height={size} viewBox="0 0 10 10" aria-hidden="true">
         <polygon points="5,0.5 9.5,5 5,9.5 0.5,5" fill={color} />
       </svg>
-    );
+    )
   }
   return (
     <svg width={size} height={size} viewBox="0 0 10 10" aria-hidden="true">
       <polygon points="5,0.8 9.4,9.2 0.6,9.2" fill={color} />
     </svg>
-  );
+  )
 }
 
 export function VehicleBadge({
   identity,
   suffix,
 }: {
-  readonly identity: VehicleVisualIdentity;
-  readonly suffix?: string;
+  readonly identity: VehicleVisualIdentity
+  readonly suffix?: string
 }) {
   return (
     <span
@@ -200,8 +216,8 @@ export function VehicleBadge({
       <VehicleShapeMark shape={identity.shape} color={identity.color} />
       <span>
         {identity.vehicleId}
-        {suffix ?? ""}
+        {suffix ?? ''}
       </span>
     </span>
-  );
+  )
 }

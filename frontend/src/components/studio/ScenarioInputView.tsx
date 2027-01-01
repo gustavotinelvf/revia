@@ -4,45 +4,48 @@ import {
   type FirstSolutionStrategy,
   type LocalSearchStrategy,
   type OptimizationRequest,
-} from "../../types/optimization";
+} from '../../types/optimization'
 import type {
   ResultSource,
   VehicleVisualIdentity,
-} from "../../types/workspace";
+  WorkspaceMode,
+} from '../../types/workspace'
 import {
   formatDecimalTrimmed,
   type ScenarioTotals,
-} from "../../utils/hvrpViewModel";
-import { VehicleBadge } from "./StudioIcons";
+} from '../../utils/hvrpViewModel'
+import { VehicleBadge } from './StudioIcons'
 
 export interface ScenarioInputViewProps {
-  readonly scenario: OptimizationRequest;
-  readonly scenarioTotals: ScenarioTotals;
-  readonly vehicleIdentityMap: Readonly<Record<string, VehicleVisualIdentity>>;
-  readonly isScenarioModified: boolean;
-  readonly resultSource: ResultSource;
+  readonly workspaceMode?: WorkspaceMode
+  readonly scenario: OptimizationRequest
+  readonly scenarioTotals: ScenarioTotals
+  readonly vehicleIdentityMap: Readonly<Record<string, VehicleVisualIdentity>>
+  readonly isScenarioModified: boolean
+  readonly resultSource: ResultSource
   readonly onUpdateVehicleField: (
     vehicleId: string,
-    field: "capacity" | "fixed_cost" | "variable_cost",
+    field: 'capacity' | 'fixed_cost' | 'variable_cost',
     value: string,
-  ) => void;
-  readonly onUpdateDeliveryDemand: (deliveryId: string, value: string) => void;
-  readonly onToggleDeliveryMandatory: (deliveryId: string) => void;
-  readonly onUpdateDeliveryPenalty: (
-    deliveryId: string,
-    amount: string,
-  ) => void;
+  ) => void
+  readonly onUpdateDeliveryDemand: (deliveryId: string, value: string) => void
+  readonly onToggleDeliveryMandatory: (deliveryId: string) => void
+  readonly onUpdateDeliveryPenalty: (deliveryId: string, amount: string) => void
   readonly onUpdateSolverConfig: (patch: {
-    time_limit_seconds?: number;
-    first_solution_strategy?: FirstSolutionStrategy;
-    local_search_strategy?: LocalSearchStrategy;
-  }) => void;
-  readonly onLoadReferencePreview: () => void;
-  readonly onResetToBenchmark: () => void;
-  readonly onClearResult: () => void;
+    time_limit_seconds?: number
+    first_solution_strategy?: FirstSolutionStrategy
+    local_search_strategy?: LocalSearchStrategy
+  }) => void
+  readonly onAddVehicle?: () => void
+  readonly onRemoveVehicle?: (vehicleId: string) => void
+  readonly onOpenLocations?: () => void
+  readonly onLoadReferencePreview: () => void
+  readonly onResetToBenchmark: () => void
+  readonly onClearResult: () => void
 }
 
 export function ScenarioInputView({
+  workspaceMode = 'synthetic_benchmark',
   scenario,
   scenarioTotals,
   vehicleIdentityMap,
@@ -53,29 +56,56 @@ export function ScenarioInputView({
   onToggleDeliveryMandatory,
   onUpdateDeliveryPenalty,
   onUpdateSolverConfig,
+  onAddVehicle,
+  onRemoveVehicle,
+  onOpenLocations,
   onLoadReferencePreview,
   onResetToBenchmark,
   onClearResult,
 }: ScenarioInputViewProps) {
-  const solverConfig = scenario.solver_config;
+  const isGeographicMode = workspaceMode === 'geographic'
+  const solverConfig = scenario.solver_config
 
   return (
     <div>
       <div className="rv-scenario-toolbar">
         <div className="rv-note">
-          Live request payload sent to{" "}
-          <span className="mono">POST /api/v1/optimizations</span>. Editing any
-          value clears stale results so you always inspect honest solver output.
+          {isGeographicMode ? (
+            <>
+              Fleet capacities, costs, delivery demands, penalties, and{' '}
+              <span className="mono">SolverConfig</span> sent to{' '}
+              <span className="mono">POST /api/v1/geographic/optimizations</span>
+              . Manage addresses and road snapping in the{' '}
+              <strong>Locations</strong> tab.
+            </>
+          ) : (
+            <>
+              Live request payload sent to{' '}
+              <span className="mono">POST /api/v1/optimizations</span>. Editing
+              any value clears stale results so you always inspect honest solver
+              output.
+            </>
+          )}
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="rv-ghost-btn"
-            onClick={onLoadReferencePreview}
-          >
-            Load hvrp-small-v1 reference preview
-          </button>
-          {resultSource !== "none" ? (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {isGeographicMode && onOpenLocations ? (
+            <button
+              type="button"
+              className="rv-ghost-btn"
+              onClick={onOpenLocations}
+            >
+              Manage locations
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="rv-ghost-btn"
+              onClick={onLoadReferencePreview}
+            >
+              Load hvrp-small-v1 reference preview
+            </button>
+          )}
+          {resultSource !== 'none' ? (
             <button
               type="button"
               className="rv-ghost-btn"
@@ -90,7 +120,7 @@ export function ScenarioInputView({
               className="rv-ghost-btn"
               onClick={onResetToBenchmark}
             >
-              Reset benchmark
+              {isGeographicMode ? 'Reset geographic draft' : 'Reset benchmark'}
             </button>
           ) : null}
         </div>
@@ -98,7 +128,28 @@ export function ScenarioInputView({
 
       <div className="rv-scenario-grid">
         <div>
-          <h3 className="rv-section-label">Fleet · heterogeneous</h3>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 8,
+            }}
+          >
+            <h3 className="rv-section-label" style={{ margin: 0 }}>
+              Fleet · heterogeneous
+            </h3>
+            {isGeographicMode && onAddVehicle ? (
+              <button
+                type="button"
+                className="rv-ghost-btn"
+                style={{ height: 24, fontSize: 11 }}
+                onClick={onAddVehicle}
+              >
+                + Add vehicle
+              </button>
+            ) : null}
+          </div>
           <table className="rv-table">
             <thead>
               <tr>
@@ -106,11 +157,12 @@ export function ScenarioInputView({
                 <th>Capacity ({scenarioTotals.capacityUnit})</th>
                 <th>Fixed ({scenarioTotals.currency})</th>
                 <th>Var / {scenarioTotals.distanceUnit}</th>
+                {isGeographicMode && onRemoveVehicle ? <th /> : null}
               </tr>
             </thead>
             <tbody>
               {scenario.vehicles.map((vehicle) => {
-                const identity = vehicleIdentityMap[vehicle.vehicle_id];
+                const identity = vehicleIdentityMap[vehicle.vehicle_id]
                 return (
                   <tr key={vehicle.vehicle_id}>
                     <td>
@@ -130,7 +182,7 @@ export function ScenarioInputView({
                         onChange={(event) =>
                           onUpdateVehicleField(
                             vehicle.vehicle_id,
-                            "capacity",
+                            'capacity',
                             event.target.value,
                           )
                         }
@@ -146,7 +198,7 @@ export function ScenarioInputView({
                         onChange={(event) =>
                           onUpdateVehicleField(
                             vehicle.vehicle_id,
-                            "fixed_cost",
+                            'fixed_cost',
                             event.target.value,
                           )
                         }
@@ -164,14 +216,32 @@ export function ScenarioInputView({
                         onChange={(event) =>
                           onUpdateVehicleField(
                             vehicle.vehicle_id,
-                            "variable_cost",
+                            'variable_cost',
                             event.target.value,
                           )
                         }
                       />
                     </td>
+                    {isGeographicMode && onRemoveVehicle ? (
+                      <td>
+                        <button
+                          type="button"
+                          className="rv-ghost-btn"
+                          style={{ height: 24, fontSize: 11, padding: '0 7px' }}
+                          disabled={scenario.vehicles.length <= 1}
+                          onClick={() => onRemoveVehicle(vehicle.vehicle_id)}
+                          title={
+                            scenario.vehicles.length <= 1
+                              ? 'Keep at least one vehicle in the fleet.'
+                              : `Remove vehicle ${vehicle.vehicle_id}`
+                          }
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    ) : null}
                   </tr>
-                );
+                )
               })}
             </tbody>
           </table>
@@ -179,10 +249,10 @@ export function ScenarioInputView({
           <div style={{ marginTop: 14 }}>
             <h3 className="rv-section-label">Depot</h3>
             <div className="rv-note">
-              <strong className="mono" style={{ color: "var(--mineral-ink)" }}>
+              <strong className="mono" style={{ color: 'var(--mineral-ink)' }}>
                 {scenario.depot.depot_id}
-              </strong>{" "}
-              · {scenario.depot.name ?? "Single depot"} (origin and closed
+              </strong>{' '}
+              · {scenario.depot.name ?? 'Single depot'} (origin and closed
               return point)
             </div>
           </div>
@@ -190,7 +260,7 @@ export function ScenarioInputView({
 
         <div>
           <h3 className="rv-section-label">
-            Deliveries ({scenarioTotals.mandatoryCount} mandatory ·{" "}
+            Deliveries ({scenarioTotals.mandatoryCount} mandatory ·{' '}
             {scenarioTotals.optionalCount} optional)
           </h3>
           <table className="rv-table">
@@ -204,9 +274,9 @@ export function ScenarioInputView({
             </thead>
             <tbody>
               {scenario.deliveries.map((delivery) => {
-                const isMandatory = delivery.is_mandatory !== false;
+                const isMandatory = delivery.is_mandatory !== false
                 const penaltyAmount =
-                  scenario.penalties?.[delivery.delivery_id]?.amount ?? "";
+                  scenario.penalties?.[delivery.delivery_id]?.amount ?? ''
                 return (
                   <tr key={delivery.delivery_id}>
                     <td className="mono">
@@ -236,14 +306,14 @@ export function ScenarioInputView({
                           onToggleDeliveryMandatory(delivery.delivery_id)
                         }
                       >
-                        {isMandatory ? "Mandatory" : "Optional"}
+                        {isMandatory ? 'Mandatory' : 'Optional'}
                       </button>
                     </td>
                     <td>
                       {isMandatory ? (
                         <span
                           className="mono"
-                          style={{ color: "var(--mineral-subtle)" }}
+                          style={{ color: 'var(--mineral-subtle)' }}
                         >
                           —
                         </span>
@@ -264,7 +334,7 @@ export function ScenarioInputView({
                       )}
                     </td>
                   </tr>
-                );
+                )
               })}
             </tbody>
           </table>
@@ -274,8 +344,8 @@ export function ScenarioInputView({
               Total demand / total fleet capacity
             </span>
             <strong className="mono">
-              {formatDecimalTrimmed(scenarioTotals.totalDemand)} /{" "}
-              {formatDecimalTrimmed(scenarioTotals.totalCapacity)}{" "}
+              {formatDecimalTrimmed(scenarioTotals.totalDemand)} /{' '}
+              {formatDecimalTrimmed(scenarioTotals.totalCapacity)}{' '}
               {scenarioTotals.capacityUnit}
             </strong>
           </div>
@@ -297,9 +367,9 @@ export function ScenarioInputView({
             style={{ width: 60 }}
             value={solverConfig?.time_limit_seconds ?? 5}
             onChange={(event) => {
-              const parsed = Number(event.target.value);
+              const parsed = Number(event.target.value)
               if (Number.isFinite(parsed) && parsed > 0) {
-                onUpdateSolverConfig({ time_limit_seconds: parsed });
+                onUpdateSolverConfig({ time_limit_seconds: parsed })
               }
             }}
           />
@@ -309,7 +379,7 @@ export function ScenarioInputView({
           <span>First solution</span>
           <select
             className="rv-inline-select"
-            value={solverConfig?.first_solution_strategy ?? "AUTOMATIC"}
+            value={solverConfig?.first_solution_strategy ?? 'AUTOMATIC'}
             onChange={(event) =>
               onUpdateSolverConfig({
                 first_solution_strategy: event.target
@@ -329,7 +399,7 @@ export function ScenarioInputView({
           <span>Local search</span>
           <select
             className="rv-inline-select"
-            value={solverConfig?.local_search_strategy ?? "AUTOMATIC"}
+            value={solverConfig?.local_search_strategy ?? 'AUTOMATIC'}
             onChange={(event) =>
               onUpdateSolverConfig({
                 local_search_strategy: event.target
@@ -346,5 +416,5 @@ export function ScenarioInputView({
         </label>
       </div>
     </div>
-  );
+  )
 }

@@ -45,9 +45,7 @@
   display: grid;
   place-items: center;
   position: relative;
-  transition:
-    background 140ms ease,
-    color 140ms ease;
+  transition: background 140ms ease, color 140ms ease;
 }
 
 .rv-spine-btn:hover {
@@ -55,7 +53,7 @@
   color: var(--mineral-white);
 }
 
-.rv-spine-btn[aria-pressed="true"] {
+.rv-spine-btn[aria-pressed='true'] {
   background: var(--mineral-ground);
   color: var(--mineral-petrol);
 }
@@ -208,6 +206,54 @@ button.rv-island:hover {
 .rv-scenario-island strong {
   font-size: 13.5px;
   letter-spacing: -0.01em;
+}
+
+.rv-scenario-main-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--mineral-ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  text-align: left;
+}
+
+.rv-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--mineral-ground);
+  border: 1px solid var(--mineral-line);
+  flex-shrink: 0;
+}
+
+.rv-mode-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--mineral-muted);
+  font-size: 11px;
+  font-weight: 600;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rv-mode-btn:hover {
+  color: var(--mineral-ink);
+}
+
+.rv-mode-btn[aria-pressed='true'] {
+  background: var(--mineral-petrol);
+  color: var(--mineral-white);
 }
 
 .rv-vr {
@@ -377,8 +423,7 @@ button.rv-island:hover {
   gap: 4px;
   padding: 5px;
   border-radius: 12px;
-  transition:
-    opacity 220ms var(--ease-studio),
+  transition: opacity 220ms var(--ease-studio),
     transform 220ms var(--ease-studio);
 }
 
@@ -409,7 +454,7 @@ button.rv-island:hover {
   background: #f4f2ec;
 }
 
-.rv-dock-seg[aria-pressed="true"] {
+.rv-dock-seg[aria-pressed='true'] {
   background: var(--mineral-sage-soft);
   border-color: #c1cfc3;
   font-weight: 600;
@@ -476,7 +521,7 @@ button.rv-island:hover {
   color: var(--mineral-ink);
 }
 
-.rv-tab[aria-selected="true"] {
+.rv-tab[aria-selected='true'] {
   color: var(--mineral-petrol);
   font-weight: 600;
   border-bottom-color: var(--mineral-petrol);
@@ -524,6 +569,12 @@ button.rv-island:hover {
 
 .rv-ghost-btn:hover {
   background: var(--mineral-ground);
+}
+
+.rv-ghost-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  background: var(--mineral-porcelain);
 }
 
 .rv-deck-body {
@@ -664,7 +715,7 @@ button.rv-island:hover {
 }
 
 .rv-depot-node::before {
-  content: "";
+  content: '';
   position: absolute;
   width: 17px;
   height: 17px;
@@ -920,8 +971,261 @@ button.rv-island:hover {
   font-weight: 700;
 }
 
+.rv-matrix-table td.is-unreachable {
+  background: var(--mineral-clay-bg);
+  color: var(--mineral-clay-ink);
+  font-weight: 700;
+  font-size: 11px;
+}
+
 .rv-matrix-table td.is-used {
   padding: 0;
+}
+
+/* ---------- Geographic Planning Locations Panel ---------- */
+.rv-geo-locations {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rv-geo-readiness-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--mineral-porcelain);
+  border: 1px solid var(--mineral-line);
+}
+
+.rv-geo-readiness-stats {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--mineral-muted);
+}
+
+.rv-geo-readiness-stats strong {
+  color: var(--mineral-ink);
+}
+
+.rv-geo-loc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rv-geo-loc-item {
+  border: 1px solid var(--mineral-line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: var(--mineral-white);
+}
+
+.rv-geo-loc-item.is-selected {
+  border-color: var(--mineral-petrol);
+  background: var(--mineral-porcelain);
+}
+
+.rv-geo-loc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.rv-geo-loc-title-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--mineral-ink);
+}
+
+.rv-geo-id-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--mineral-ground);
+  color: var(--mineral-ink);
+  border: 1px solid var(--mineral-line-strong);
+}
+
+.rv-geo-id-badge.is-depot {
+  background: var(--mineral-petrol);
+  color: var(--mineral-white);
+  border-color: var(--mineral-petrol);
+}
+
+.rv-geo-loc-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.rv-geo-kind-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--mineral-subtle);
+}
+
+.rv-geo-loc-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rv-geo-loc-forms {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.rv-geo-field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--mineral-subtle);
+}
+
+.rv-geo-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rv-geo-text-input,
+.rv-geo-coord-input {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--mineral-line-strong);
+  border-radius: 6px;
+  background: var(--mineral-porcelain);
+  color: var(--mineral-ink);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.rv-geo-text-input {
+  flex: 1 1 auto;
+}
+
+.rv-geo-coord-input {
+  flex: 1 1 0;
+  font-size: 11.5px;
+}
+
+.rv-geo-candidates {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--mineral-line-soft);
+}
+
+.rv-geo-candidates-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.rv-geo-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.rv-geo-candidate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--mineral-line);
+  border-radius: 7px;
+  background: var(--mineral-porcelain);
+}
+
+.rv-geo-candidate-row.is-chosen {
+  border-color: var(--mineral-petrol);
+  background: var(--mineral-sage-soft);
+}
+
+.rv-geo-candidate-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.rv-geo-candidate-addr {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mineral-ink);
+}
+
+.rv-geo-candidate-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--mineral-muted);
+}
+
+.rv-geo-coords-summary {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--mineral-line-soft);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.rv-geo-coord-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rv-geo-warning-box {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--mineral-ochre-bg);
+  border: 1px solid #dfd0b7;
+}
+
+.rv-geo-warning-line {
+  font-size: 11.5px;
+  color: var(--mineral-ochre-ink);
+  line-height: 1.45;
+}
+
+@media (max-width: 1023px) {
+  .rv-geo-loc-forms,
+  .rv-geo-coords-summary {
+    grid-template-columns: 1fr;
+  }
 }
 
 .rv-matrix-cell-btn {
@@ -1340,7 +1644,7 @@ button.rv-island:hover {
     justify-content: center;
   }
 
-  .rv-driver-veh-btn[aria-pressed="true"] {
+  .rv-driver-veh-btn[aria-pressed='true'] {
     background: var(--mineral-sage-soft);
     border-color: var(--mineral-petrol);
   }
@@ -1479,7 +1783,7 @@ button.rv-island:hover {
     border-top: 2px solid transparent;
   }
 
-  .rv-driver-nav-btn[aria-selected="true"] {
+  .rv-driver-nav-btn[aria-selected='true'] {
     color: var(--mineral-petrol);
     border-top-color: var(--mineral-petrol);
     background: var(--mineral-porcelain);

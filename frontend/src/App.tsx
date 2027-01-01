@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 
 import { CostGateLedger } from './components/studio/CostGateLedger'
 import { DirectedRouteGraph } from './components/studio/DirectedRouteGraph'
@@ -13,6 +13,10 @@ import { StudioSpine } from './components/studio/StudioSpine'
 import { useBackendHealth } from './hooks/useBackendHealth'
 import { useOptimizationWorkspace } from './hooks/useOptimizationWorkspace'
 import type { DeckTab } from './types/workspace'
+
+const LazyGeographicRouteMap = lazy(
+  () => import('./components/studio/GeographicRouteMap'),
+)
 
 export function App() {
   const { health, refresh: refreshHealth } = useBackendHealth()
@@ -125,22 +129,58 @@ export function App() {
 
         <div className={`rv-canvas ${ws.focusMap ? 'is-focus' : ''}`}>
           {/* Upper Panoramic Horizon */}
-          <section className="rv-horizon" aria-label="Directed route map">
-            <DirectedRouteGraph
-              scenario={ws.scenario}
-              response={ws.response}
-              routes={ws.routes}
-              nodePositions={ws.nodePositions}
-              selection={ws.selection}
-              focusMap={ws.focusMap}
-              runPhase={ws.runPhase}
-              animateRoutes={ws.animateRoutes}
-              onSelectNode={ws.selectNode}
-              onSelectLeg={(legId) => ws.selectLeg(legId, null)}
-            />
+          <section
+            className="rv-horizon"
+            aria-label={
+              ws.isGeographicMode
+                ? 'Geographic route map'
+                : 'Directed route map'
+            }
+          >
+            {ws.isGeographicMode ? (
+              <Suspense
+                fallback={
+                  <div className="rv-geo-map-loading" role="status">
+                    Loading interactive map…
+                  </div>
+                }
+              >
+                <LazyGeographicRouteMap
+                  scenario={ws.scenario}
+                  response={ws.response}
+                  enrichment={ws.enrichment}
+                  routes={ws.routes}
+                  locations={ws.geographic.orderedLocations}
+                  nodePositions={ws.nodePositions}
+                  selection={ws.selection}
+                  focusMap={ws.focusMap}
+                  runPhase={ws.runPhase}
+                  animateRoutes={ws.animateRoutes}
+                  onSelectNode={ws.selectNode}
+                  onSelectVehicle={ws.selectVehicleFilter}
+                  onSelectLeg={(legId) => ws.selectLeg(legId, null)}
+                  onRepositionLocation={ws.geographic.repositionLocationFromMap}
+                />
+              </Suspense>
+            ) : (
+              <DirectedRouteGraph
+                scenario={ws.scenario}
+                response={ws.response}
+                routes={ws.routes}
+                nodePositions={ws.nodePositions}
+                selection={ws.selection}
+                focusMap={ws.focusMap}
+                runPhase={ws.runPhase}
+                animateRoutes={ws.animateRoutes}
+                onSelectNode={ws.selectNode}
+                onSelectLeg={(legId) => ws.selectLeg(legId, null)}
+              />
+            )}
 
             <HorizonOverlays
               workspaceMode={ws.workspaceMode}
+              activeTab={ws.activeTab}
+              focusMap={ws.focusMap}
               scenarioId={ws.metadata.benchmarkId}
               isScenarioModified={ws.isScenarioModified}
               scenario={ws.scenario}
@@ -202,7 +242,20 @@ export function App() {
 
               <div className="rv-deck-tools">
                 <span className="rv-hint">
-                  1 2 0 filter · O optimize · F focus
+                  {[
+                    ...(ws.routes.length > 0 && ws.scenario.vehicles.length > 0
+                      ? [
+                          `${ws.scenario.vehicles
+                            .slice(0, 9)
+                            .map((_, index) => String(index + 1))
+                            .join(' ')} 0 filter`,
+                        ]
+                      : []),
+                    ...(ws.canOptimize && health.status !== 'unreachable'
+                      ? ['O optimize']
+                      : []),
+                    'F focus',
+                  ].join(' · ')}
                 </span>
                 <button
                   type="button"
@@ -334,7 +387,7 @@ export function App() {
 
               <aside
                 className="rv-ledger"
-                aria-label="Operational cost and Gate 3 validation ledger"
+                aria-label="Operational cost and solution validation ledger"
               >
                 <CostGateLedger
                   workspaceMode={ws.workspaceMode}
@@ -346,6 +399,12 @@ export function App() {
                   executionError={ws.executionError}
                   health={health}
                   lastLatencyMs={ws.lastLatencyMs}
+                  geographicReadiness={
+                    ws.isGeographicMode ? ws.geographic.readiness : undefined
+                  }
+                  geographicMatrixState={
+                    ws.isGeographicMode ? ws.geographic.matrixState : undefined
+                  }
                   onRefreshHealth={refreshHealth}
                 />
               </aside>

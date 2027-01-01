@@ -134,6 +134,7 @@ export type LocationKind = 'depot' | 'delivery'
 export type LocationConfirmationSource =
   | 'geocoder_candidate'
   | 'manual_coordinates'
+  | 'map_pin_drag'
 
 export type LocationGeocodePhase = 'idle' | 'searching' | 'results' | 'error'
 

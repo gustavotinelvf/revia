@@ -32,6 +32,7 @@ import {
   applyGeocodePending,
   applyGeocodeResponse,
   applyManualCoordinateInputChange,
+  applyMapPinReposition,
   applySnapError,
   applySnapPending,
   applySnapResponse,
@@ -188,7 +189,10 @@ export function useGeographicPlanning() {
           },
           controller.signal,
         )
-        if (controller.signal.aborted) {
+        if (
+          controller.signal.aborted ||
+          snapControllersRef.current.get(locationId) !== controller
+        ) {
           return
         }
         setDraft((previous) =>
@@ -197,7 +201,10 @@ export function useGeographicPlanning() {
           ),
         )
       } catch (error: unknown) {
-        if (controller.signal.aborted) {
+        if (
+          controller.signal.aborted ||
+          snapControllersRef.current.get(locationId) !== controller
+        ) {
           return
         }
         const message =
@@ -288,7 +295,9 @@ export function useGeographicPlanning() {
       }
       const message =
         error instanceof ApiClientError
-          ? error.message
+          ? error.code === 'geographic_provider_unconfigured'
+            ? 'Address search is not configured on the server. You can continue immediately by entering latitude and longitude manually.'
+            : error.message
           : 'Address lookup failed.'
       setDraft((previous) =>
         updateLocationInDraft(previous, locationId, (record) =>
@@ -360,6 +369,25 @@ export function useGeographicPlanning() {
       }
       invalidateMatrixAndResult(false)
       void runSnapForLocation(locationId, current.originalCoordinate)
+    },
+    [invalidateMatrixAndResult, runSnapForLocation],
+  )
+
+  const repositionLocationFromMap = useCallback(
+    (locationId: string, coordinate: CoordinateOutput) => {
+      const current = draftRef.current.locations[locationId]
+      if (!current || !current.isConfirmed) {
+        return
+      }
+      const updated = applyMapPinReposition(current, coordinate)
+      if (!updated || !updated.originalCoordinate) {
+        return
+      }
+      setDraft((previous) =>
+        updateLocationInDraft(previous, locationId, () => updated),
+      )
+      invalidateMatrixAndResult(false)
+      void runSnapForLocation(locationId, updated.originalCoordinate)
     },
     [invalidateMatrixAndResult, runSnapForLocation],
   )
@@ -597,6 +625,7 @@ export function useGeographicPlanning() {
     confirmGeocodeCandidate,
     confirmManualCoordinates,
     resnapLocation,
+    repositionLocationFromMap,
     buildMatrix,
     executeOptimization,
     addDelivery,

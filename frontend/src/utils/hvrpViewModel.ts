@@ -11,6 +11,7 @@ import type {
   NullableTravelMatrix,
   RouteLegViewModel,
   RouteViewModel,
+  StudioSelection,
   VehicleShape,
   VehicleVisualIdentity,
 } from '../types/workspace'
@@ -377,4 +378,40 @@ export function computeCostShares(
     Math.round((100 - fixedPct - variablePct) * 10) / 10,
   )
   return { fixedPct, variablePct, penaltyPct }
+}
+
+/**
+ * Pure selection transition when choosing or clearing a vehicle filter.
+ * - Preserves `legId` and `nodeId` when they remain compatible with the newly
+ *   selected vehicle (or when clearing the vehicle filter to show all routes).
+ * - Clears `legId` and `nodeId` whenever they belonged to a different vehicle
+ *   so residual highlights and stale Inspector Pill details are removed.
+ */
+export function applyVehicleSelection(
+  previous: StudioSelection,
+  nextVehicleId: string | null,
+  routes: readonly RouteViewModel[],
+): StudioSelection {
+  if (nextVehicleId === null) {
+    return {
+      ...previous,
+      vehicleId: null,
+    }
+  }
+
+  const targetRoute = routes.find((route) => route.vehicleId === nextVehicleId)
+  const legCompatible =
+    previous.legId !== null &&
+    (targetRoute?.legs.some((leg) => leg.id === previous.legId) ?? false)
+  const nodeCompatible =
+    previous.nodeId !== null &&
+    targetRoute !== undefined &&
+    (previous.nodeId === targetRoute.originDepotId ||
+      targetRoute.stops.includes(previous.nodeId))
+
+  return {
+    vehicleId: nextVehicleId,
+    legId: legCompatible ? previous.legId : null,
+    nodeId: nodeCompatible ? previous.nodeId : null,
+  }
 }

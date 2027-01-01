@@ -28,9 +28,11 @@ import type {
 import {
   GEOGRAPHIC_SCENARIO_METADATA,
   computeGeographicSchematicPositions,
+  formatGeographicReadinessSummary,
   toGeographicOptimizationProjection,
 } from '../utils/geographicViewModel'
 import {
+  applyVehicleSelection,
   buildRouteViewModels,
   computeScenarioTotals,
   computeSchematicPositions,
@@ -497,12 +499,14 @@ export function useOptimizationWorkspace() {
     [geographic, isGeographicMode],
   )
 
-  const selectVehicleFilter = useCallback((vehicleId: string | null) => {
-    setSelection((previous) => ({
-      ...previous,
-      vehicleId,
-    }))
-  }, [])
+  const selectVehicleFilter = useCallback(
+    (vehicleId: string | null) => {
+      setSelection((previous) =>
+        applyVehicleSelection(previous, vehicleId, routes),
+      )
+    },
+    [routes],
+  )
 
   const selectLeg = useCallback(
     (legId: string | null, linkedNodeId: string | null = null) => {
@@ -534,16 +538,22 @@ export function useOptimizationWorkspace() {
     [allLegs],
   )
 
-  const toggleVehicleExpanded = useCallback((vehicleId: string) => {
-    setExpandedVehicles((previous) => ({
-      ...previous,
-      [vehicleId]: !(previous[vehicleId] ?? true),
-    }))
-    setSelection((previous) => ({
-      ...previous,
-      vehicleId: previous.vehicleId === vehicleId ? null : vehicleId,
-    }))
-  }, [])
+  const toggleVehicleExpanded = useCallback(
+    (vehicleId: string) => {
+      setExpandedVehicles((previous) => ({
+        ...previous,
+        [vehicleId]: !(previous[vehicleId] ?? true),
+      }))
+      setSelection((previous) =>
+        applyVehicleSelection(
+          previous,
+          previous.vehicleId === vehicleId ? null : vehicleId,
+          routes,
+        ),
+      )
+    },
+    [routes],
+  )
 
   const clearSelection = useCallback(() => {
     setSelection({ vehicleId: null, nodeId: null, legId: null })
@@ -557,9 +567,18 @@ export function useOptimizationWorkspace() {
     if (!isGeographicMode) {
       return null
     }
-    const firstIssue = geographic.readiness.issues[0]
-    return firstIssue ? firstIssue.message : null
-  }, [geographic.readiness.issues, isGeographicMode])
+    return formatGeographicReadinessSummary(
+      geographic.readiness,
+      geographic.draft.locations,
+      { activeTab, focusMap },
+    )
+  }, [
+    activeTab,
+    focusMap,
+    geographic.draft.locations,
+    geographic.readiness,
+    isGeographicMode,
+  ])
 
   return {
     workspaceMode,

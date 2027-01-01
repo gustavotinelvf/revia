@@ -85,15 +85,51 @@ export function GeographicLocationsPanel({
 
   return (
     <div className="rv-geo-locations">
-      <div className="rv-scenario-toolbar">
-        <div className="rv-note">
-          Confirm each location by selecting a geocoded address candidate or
-          entering manual WGS84 coordinates. OSRM road snapping runs once after
-          confirmation; matrices and optimization use{' '}
-          <strong>snapped coordinates exclusively</strong>.
+      <div className="rv-geo-sticky-bar">
+        <div className="rv-geo-sticky-left">
+          <div className="rv-geo-readiness-stats mono">
+            <span>
+              Confirmed:{' '}
+              <strong>
+                {readiness.confirmedCount}/{readiness.totalLocations}
+              </strong>
+            </span>
+            <span>·</span>
+            <span>
+              Road-snapped:{' '}
+              <strong>
+                {readiness.snappedCount}/{readiness.totalLocations}
+              </strong>
+            </span>
+            {matrixState.matrix ? (
+              <>
+                <span>·</span>
+                <span>
+                  Road matrix:{' '}
+                  <strong>
+                    {matrixState.matrix.is_routable
+                      ? matrixState.isStale
+                        ? 'Outdated'
+                        : 'Routable'
+                      : `${matrixState.matrix.unreachable_pairs.length} unreachable`}
+                  </strong>
+                </span>
+              </>
+            ) : null}
+          </div>
+          {readiness.isOptimizationReady ? (
+            <span className="rv-state is-ok">✓ Ready to optimize</span>
+          ) : (
+            <span className="rv-state is-attn">
+              ▲{' '}
+              {readiness.pendingLocationIds.length > 0
+                ? `${readiness.pendingLocationIds.length} pending`
+                : 'Blocked'}
+            </span>
+          )}
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div className="rv-geo-sticky-actions">
           <button
             type="button"
             className="rv-ghost-btn"
@@ -108,15 +144,15 @@ export function GeographicLocationsPanel({
             onClick={onBuildMatrix}
             title={
               !readiness.isMatrixReady
-                ? 'Confirm and snap all locations before building the OSRM matrix.'
-                : 'Request directed road matrix from POST /api/v1/geographic/matrix'
+                ? 'Confirm and road-snap all locations before building the road distance matrix.'
+                : 'Calculate directed road distances and travel times (POST /api/v1/geographic/matrix)'
             }
           >
             {isMatrixLoading
-              ? 'Building OSRM matrix…'
+              ? 'Building road matrix…'
               : matrixState.matrix
-                ? 'Refresh OSRM matrix'
-                : 'Build OSRM matrix'}
+                ? 'Refresh road matrix'
+                : 'Build road matrix'}
           </button>
           <button
             type="button"
@@ -128,47 +164,13 @@ export function GeographicLocationsPanel({
         </div>
       </div>
 
-      <div className="rv-geo-readiness-bar">
-        <div className="rv-geo-readiness-stats mono">
-          <span>
-            Confirmed:{' '}
-            <strong>
-              {readiness.confirmedCount}/{readiness.totalLocations}
-            </strong>
-          </span>
-          <span>·</span>
-          <span>
-            Road-snapped:{' '}
-            <strong>
-              {readiness.snappedCount}/{readiness.totalLocations}
-            </strong>
-          </span>
-          {matrixState.matrix ? (
-            <>
-              <span>·</span>
-              <span>
-                OSRM matrix:{' '}
-                <strong>
-                  {matrixState.matrix.is_routable
-                    ? matrixState.isStale
-                      ? 'Stale (refresh recommended)'
-                      : 'Routable'
-                    : `${matrixState.matrix.unreachable_pairs.length} unreachable`}
-                </strong>
-              </span>
-            </>
-          ) : null}
+      {!readiness.isOptimizationReady ? (
+        <div className="rv-geo-inline-guide">
+          Confirm each location by selecting an address match or entering
+          coordinates. Matrices and optimization use{' '}
+          <strong>road-snapped points exclusively</strong>.
         </div>
-        {readiness.isOptimizationReady ? (
-          <span className="rv-state is-ok">✓ Ready to optimize</span>
-        ) : (
-          <span className="rv-state is-attn">
-            ▲ {readiness.pendingLocationIds.length > 0
-              ? `${readiness.pendingLocationIds.length} location${readiness.pendingLocationIds.length === 1 ? '' : 's'} pending`
-              : 'Blocked'}
-          </span>
-        )}
-      </div>
+      ) : null}
 
       {matrixState.error ? (
         <div className="rv-callout is-crit" style={{ marginBottom: 10 }}>
@@ -230,7 +232,7 @@ export function GeographicLocationsPanel({
                       className="rv-ghost-btn"
                       disabled={isOffline || isSnapping}
                       onClick={() => onResnapLocation(record.locationId)}
-                      title="Re-run OSRM nearest-road snapping from the confirmed original coordinate"
+                      title="Re-run nearest-road snapping from the confirmed original coordinate"
                     >
                       Re-snap
                     </button>
@@ -238,13 +240,13 @@ export function GeographicLocationsPanel({
                   {record.kind === 'delivery' ? (
                     <button
                       type="button"
-                      className="rv-ghost-btn"
+                      className="rv-btn-subtle-danger"
                       disabled={deliveryCount <= 1}
                       onClick={() => onRemoveDelivery(record.locationId)}
                       title={
                         deliveryCount <= 1
                           ? 'Keep at least one delivery in the scenario.'
-                          : `Remove delivery ${record.locationId}`
+                          : `Remove ${record.label}`
                       }
                     >
                       Remove
@@ -259,13 +261,16 @@ export function GeographicLocationsPanel({
                   className="rv-geo-search-form"
                   onSubmit={handleSearchSubmit}
                 >
-                  <label className="rv-geo-field-label">
-                    <span>Address lookup (Geoapify)</span>
+                  <label
+                    className="rv-geo-field-label"
+                    title="Search addresses via configured geocoding provider"
+                  >
+                    <span>Address search</span>
                     <div className="rv-geo-inline-row">
                       <input
                         type="text"
                         className="rv-geo-text-input"
-                        placeholder="Street, number, city (no personal data)…"
+                        placeholder="Street, number, city (avoid personal names)…"
                         value={record.addressQuery}
                         onChange={(event) =>
                           onUpdateAddressQuery(
@@ -276,7 +281,7 @@ export function GeographicLocationsPanel({
                       />
                       <button
                         type="submit"
-                        className="rv-ghost-btn"
+                        className="rv-ghost-btn rv-btn-accent"
                         disabled={
                           isOffline ||
                           isSearching ||
@@ -289,18 +294,21 @@ export function GeographicLocationsPanel({
                   </label>
                 </form>
 
-                {/* Manual WGS84 Coordinate Entry */}
+                {/* Manual Coordinate Entry */}
                 <form
                   className="rv-geo-manual-form"
                   onSubmit={handleManualSubmit}
                 >
-                  <div className="rv-geo-field-label">
-                    <span>Manual WGS84 coordinates</span>
+                  <div
+                    className="rv-geo-field-label"
+                    title="Decimal WGS84 latitude and longitude coordinates"
+                  >
+                    <span>Manual coordinates (lat, lon)</span>
                     <div className="rv-geo-inline-row">
                       <input
                         type="text"
                         inputMode="decimal"
-                        aria-label={`${record.locationId} latitude`}
+                        aria-label={`${record.label} latitude`}
                         className="rv-geo-coord-input mono"
                         placeholder="Latitude"
                         value={record.manualLatitude}
@@ -315,7 +323,7 @@ export function GeographicLocationsPanel({
                       <input
                         type="text"
                         inputMode="decimal"
-                        aria-label={`${record.locationId} longitude`}
+                        aria-label={`${record.label} longitude`}
                         className="rv-geo-coord-input mono"
                         placeholder="Longitude"
                         value={record.manualLongitude}
@@ -329,7 +337,7 @@ export function GeographicLocationsPanel({
                       />
                       <button
                         type="submit"
-                        className="rv-ghost-btn"
+                        className="rv-ghost-btn rv-btn-accent"
                         disabled={
                           isOffline ||
                           isSnapping ||
@@ -347,7 +355,8 @@ export function GeographicLocationsPanel({
               {/* Geocoding Error */}
               {record.geocodeError ? (
                 <div className="rv-callout is-crit" style={{ marginTop: 8 }}>
-                  <strong>Geocoding failed:</strong> {record.geocodeError}
+                  <strong>Address search unavailable:</strong>{' '}
+                  {record.geocodeError}
                 </div>
               ) : null}
 
@@ -356,7 +365,7 @@ export function GeographicLocationsPanel({
                 <div className="rv-geo-candidates">
                   <div className="rv-geo-candidates-head">
                     <span className="rv-section-label" style={{ margin: 0 }}>
-                      Geocoder candidates · status{' '}
+                      Address matches ·{' '}
                       <strong className="mono">{record.geocodeStatus}</strong>
                     </span>
                     <span className="rv-note" style={{ fontSize: 11 }}>
@@ -376,8 +385,8 @@ export function GeographicLocationsPanel({
 
                   {record.geocodeCandidates.length === 0 ? (
                     <div className="rv-note" style={{ marginTop: 4 }}>
-                      No candidates returned for this query. Refine the address
-                      or enter manual WGS84 coordinates above.
+                      No matches found for this address. Refine the query or
+                      enter manual coordinates above.
                     </div>
                   ) : (
                     <div className="rv-geo-candidate-list">
@@ -411,13 +420,13 @@ export function GeographicLocationsPanel({
                             </div>
                             <button
                               type="button"
-                              className="rv-ghost-btn"
+                              className="rv-ghost-btn rv-btn-accent"
                               disabled={isOffline || isSnapping}
                               onClick={() =>
                                 onConfirmCandidate(record.locationId, index)
                               }
                             >
-                              {isChosen ? 'Confirmed' : 'Confirm candidate'}
+                              {isChosen ? 'Confirmed' : 'Confirm match'}
                             </button>
                           </div>
                         )
@@ -439,7 +448,13 @@ export function GeographicLocationsPanel({
                 <div className="rv-geo-coords-summary">
                   <div className="rv-geo-coord-col">
                     <span className="rv-section-label" style={{ margin: 0 }}>
-                      Original ({record.confirmationSource === 'geocoder_candidate' ? 'Geocoder' : 'Manual'})
+                      Original (
+                      {record.confirmationSource === 'geocoder_candidate'
+                        ? 'Address match'
+                        : record.confirmationSource === 'map_pin_drag'
+                          ? 'Map pin'
+                          : 'Manual'}
+                      )
                     </span>
                     <div className="mono" style={{ fontSize: 11.5 }}>
                       {formatCoordinatePair(record.originalCoordinate)}
@@ -455,14 +470,18 @@ export function GeographicLocationsPanel({
                   </div>
 
                   <div className="rv-geo-coord-col">
-                    <span className="rv-section-label" style={{ margin: 0 }}>
-                      Snapped (OSRM road network)
+                    <span
+                      className="rv-section-label"
+                      style={{ margin: 0 }}
+                      title="Nearest routable road segment returned by OSRM"
+                    >
+                      Road-snapped point
                     </span>
                     <div className="mono" style={{ fontSize: 11.5 }}>
                       {record.snappedCoordinate
                         ? formatCoordinatePair(record.snappedCoordinate)
                         : record.snapPhase === 'snapping'
-                          ? 'Snapping via POST /api/v1/geographic/snap…'
+                          ? 'Snapping to nearest road…'
                           : 'Not snapped'}
                     </div>
                     {record.snapPhase === 'snapped' ? (

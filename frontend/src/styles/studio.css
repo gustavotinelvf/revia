@@ -155,6 +155,404 @@
   user-select: none;
 }
 
+/* ---------- Geographic MapLibre Layer ---------- */
+.rv-geo-map-root {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--mineral-ground);
+}
+
+.rv-geo-map-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.rv-geo-map-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--mineral-ground);
+  color: var(--mineral-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.rv-geo-map-tools {
+  position: absolute;
+  right: 10px;
+  bottom: 112px;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rv-geo-fit-btn {
+  height: 28px;
+  font-size: 11px;
+  box-shadow: var(--shadow-island);
+}
+
+.rv-geo-fit-btn:disabled {
+  box-shadow: none;
+}
+
+.rv-geo-map-legend {
+  position: absolute;
+  top: 62px;
+  left: 14px;
+  z-index: 9;
+  max-width: 232px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #dad6cc;
+  border-radius: 9px;
+  box-shadow: var(--shadow-island);
+  padding: 5px 8px;
+  backdrop-filter: blur(4px);
+}
+
+.rv-geo-legend-toggle {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  padding: 2px 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mineral-muted);
+}
+
+.rv-geo-legend-toggle:hover {
+  color: var(--mineral-ink);
+}
+
+.rv-geo-legend-list {
+  list-style: none;
+  margin: 5px 0 1px;
+  padding: 5px 0 0;
+  border-top: 1px solid var(--mineral-line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rv-geo-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--mineral-ink);
+  line-height: 1.25;
+}
+
+.rv-geo-legend-swatch {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.rv-geo-legend-swatch.is-depot {
+  width: 10px;
+  height: 10px;
+  margin: 0 1px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: var(--mineral-petrol);
+  border: 1.5px solid var(--mineral-white);
+  box-shadow: 0 0 0 1px var(--mineral-petrol);
+}
+
+.rv-geo-legend-swatch.is-stop {
+  border-radius: 999px;
+  background: var(--mineral-white);
+  border: 2px solid var(--mineral-muted);
+}
+
+.rv-geo-legend-swatch.is-warn {
+  border-radius: 999px;
+  background: var(--mineral-ochre-bg);
+  border: 2px solid var(--mineral-ochre);
+}
+
+.rv-geo-legend-swatch.is-error {
+  border-radius: 999px;
+  background: var(--mineral-clay-bg);
+  border: 1.5px solid var(--mineral-clay);
+  color: var(--mineral-clay-ink);
+}
+
+.rv-geo-legend-swatch.is-unserved {
+  border-radius: 999px;
+  background: var(--mineral-clay);
+  color: var(--mineral-white);
+}
+
+.rv-geo-legend-route-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.rv-geo-legend-line {
+  width: 14px;
+  height: 3px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.rv-geo-legend-connector {
+  width: 18px;
+  height: 8px;
+  flex: 0 0 18px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.rv-geo-legend-connector::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--mineral-white);
+  border: 1.5px solid var(--mineral-subtle);
+  flex-shrink: 0;
+}
+
+.rv-geo-legend-connector::after {
+  content: '';
+  flex: 1 1 auto;
+  border-top: 1.75px dashed var(--mineral-subtle);
+  margin-left: 1px;
+}
+
+.rv-geo-map-banner-stack {
+  position: absolute;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  pointer-events: none;
+}
+
+.rv-geo-map-banner {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  background: var(--mineral-white);
+  border: 1px solid var(--mineral-line-strong);
+  color: var(--mineral-ink);
+  box-shadow: var(--shadow-island);
+  max-width: 100%;
+  text-align: center;
+}
+
+.rv-geo-map-banner.is-drag {
+  border-color: var(--mineral-petrol);
+  background: var(--mineral-porcelain);
+}
+
+.rv-geo-map-banner.is-warn,
+.rv-geo-map-banner.is-partial {
+  background: var(--mineral-ochre-bg);
+  border-color: #dfd0b7;
+  color: var(--mineral-ochre-ink);
+}
+
+.rv-geo-map-banner.is-info {
+  background: var(--mineral-porcelain);
+  color: var(--mineral-muted);
+}
+
+/* Harmonize MapLibre native controls with Mineral & Earth */
+.rv-geo-map-canvas .maplibregl-ctrl-group {
+  border: 1px solid #dad6cc;
+  border-radius: 8px;
+  box-shadow: var(--shadow-island);
+  overflow: hidden;
+}
+
+.rv-geo-map-canvas .maplibregl-ctrl-attrib {
+  background: rgba(250, 248, 243, 0.92);
+  color: var(--mineral-muted);
+  font-size: 10px;
+}
+
+.rv-geo-map-canvas .maplibregl-ctrl-bottom-right {
+  right: 8px;
+  bottom: 8px;
+}
+
+/* Accessible DOM Markers on MapLibre */
+.rv-ml-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  color: var(--mineral-ink);
+  transition: opacity 160ms ease;
+}
+
+.rv-ml-marker.is-draggable {
+  cursor: grab;
+}
+
+.rv-ml-marker.is-draggable:active {
+  cursor: grabbing;
+}
+
+.rv-ml-marker:focus-visible {
+  outline: 2px solid var(--mineral-petrol);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+.rv-ml-marker.is-dim {
+  opacity: 0.28;
+}
+
+.rv-ml-marker-glyph {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--mineral-white);
+  border: 2px solid var(--mineral-muted);
+  color: var(--mineral-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(41, 44, 41, 0.22);
+  flex-shrink: 0;
+}
+
+.rv-ml-marker.is-depot .rv-ml-marker-glyph {
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  transform: rotate(45deg);
+  background: var(--mineral-petrol);
+  border: 2px solid var(--mineral-white);
+  color: var(--mineral-white);
+}
+
+.rv-ml-marker.is-depot .rv-ml-marker-num {
+  transform: rotate(-45deg);
+}
+
+.rv-ml-marker.is-assigned .rv-ml-marker-glyph {
+  background: var(--rv-marker-color, #2868a8);
+  border: 2px solid var(--mineral-white);
+  color: var(--mineral-white);
+}
+
+.rv-ml-marker.is-assigned.shape-square .rv-ml-marker-glyph {
+  border-radius: 6px;
+}
+
+.rv-ml-marker.is-assigned.shape-diamond .rv-ml-marker-glyph {
+  border-radius: 4px;
+  transform: rotate(45deg);
+}
+
+.rv-ml-marker.is-assigned.shape-diamond .rv-ml-marker-num {
+  transform: rotate(-45deg);
+}
+
+.rv-ml-marker.is-assigned.shape-triangle .rv-ml-marker-glyph {
+  border-radius: 6px 6px 2px 2px;
+}
+
+.rv-ml-marker.is-unserved .rv-ml-marker-glyph {
+  background: var(--mineral-clay);
+  border: 2px solid var(--mineral-white);
+  color: var(--mineral-white);
+  box-shadow: 0 0 0 3px rgba(169, 101, 80, 0.26);
+}
+
+.rv-ml-marker.is-snapping .rv-ml-marker-glyph {
+  animation: rv-breathe 1.2s ease-in-out infinite;
+}
+
+.rv-ml-marker.is-snap-error .rv-ml-marker-glyph {
+  background: var(--mineral-clay-bg);
+  border-color: var(--mineral-clay);
+  color: var(--mineral-clay-ink);
+}
+
+.rv-ml-marker.is-snap-warn .rv-ml-marker-glyph {
+  box-shadow: 0 0 0 3px rgba(181, 138, 83, 0.42);
+}
+
+.rv-ml-marker.is-selected .rv-ml-marker-glyph {
+  box-shadow: 0 0 0 4px var(--mineral-sage), 0 2px 6px rgba(41, 44, 41, 0.24);
+}
+
+.rv-ml-marker-tag {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #dad6cc;
+  color: var(--mineral-ink);
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(41, 44, 41, 0.12);
+}
+
+.rv-ml-marker.is-depot .rv-ml-marker-tag {
+  left: calc(100% + 9px);
+}
+
+.rv-ml-marker.is-snap-error .rv-ml-marker-tag {
+  border-color: var(--mineral-clay-line);
+  color: var(--mineral-clay-ink);
+  background: var(--mineral-clay-bg);
+}
+
 .rv-island {
   position: absolute;
   z-index: 10;
@@ -315,6 +713,10 @@ button.rv-island:hover {
   padding: 7px 11px;
   height: 38px;
   white-space: nowrap;
+}
+
+.rv-status-island.is-static {
+  cursor: default;
 }
 
 .rv-btn-primary {
@@ -575,6 +977,54 @@ button.rv-island:hover {
   opacity: 0.48;
   cursor: not-allowed;
   background: var(--mineral-porcelain);
+}
+
+.rv-ghost-btn.rv-btn-accent {
+  background: var(--mineral-sage-soft);
+  border-color: #aebfb7;
+  color: var(--mineral-petrol);
+  font-weight: 600;
+}
+
+.rv-ghost-btn.rv-btn-accent:hover:not(:disabled) {
+  background: var(--mineral-sage);
+  border-color: var(--mineral-petrol);
+}
+
+.rv-ghost-btn.rv-btn-accent:disabled {
+  opacity: 0.45;
+  background: var(--mineral-porcelain);
+  border-color: var(--mineral-line);
+  color: var(--mineral-muted);
+  font-weight: 500;
+}
+
+.rv-btn-subtle-danger {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mineral-subtle);
+  font-size: 11.5px;
+  font-weight: 500;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.rv-btn-subtle-danger:hover:not(:disabled) {
+  background: var(--mineral-clay-bg);
+  border-color: var(--mineral-clay-line);
+  color: var(--mineral-clay-ink);
+}
+
+.rv-btn-subtle-danger:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .rv-deck-body {
@@ -989,6 +1439,41 @@ button.rv-island:hover {
   gap: 10px;
 }
 
+.rv-geo-sticky-bar {
+  position: sticky;
+  top: -12px;
+  z-index: 5;
+  margin: -12px -24px 0;
+  padding: 9px 24px;
+  background: var(--mineral-white);
+  border-bottom: 1px solid var(--mineral-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.rv-geo-sticky-left {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.rv-geo-sticky-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rv-geo-inline-guide {
+  font-size: 11.5px;
+  color: var(--mineral-muted);
+  line-height: 1.4;
+}
+
 .rv-geo-readiness-bar {
   display: flex;
   align-items: center;
@@ -1400,6 +1885,70 @@ button.rv-island:hover {
   display: inline-block;
 }
 
+.rv-geo-checklist {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.rv-geo-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.rv-geo-check-mark {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-top: 1px;
+}
+
+.rv-geo-check-mark.is-ok {
+  background: var(--mineral-sage);
+  color: var(--mineral-petrol);
+}
+
+.rv-geo-check-mark.is-pending {
+  background: var(--mineral-ground);
+  color: var(--mineral-muted);
+  border: 1px solid var(--mineral-line-strong);
+}
+
+.rv-geo-check-mark.is-crit {
+  background: var(--mineral-clay-bg);
+  color: var(--mineral-clay-ink);
+  border: 1px solid var(--mineral-clay-line);
+}
+
+.rv-geo-check-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.rv-geo-check-body strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mineral-ink);
+  line-height: 1.25;
+}
+
+.rv-geo-check-body span {
+  font-size: 11px;
+  color: var(--mineral-muted);
+}
+
 /* ---------- SVG Animations ---------- */
 .rv-arc {
   transition: opacity 180ms ease;
@@ -1461,6 +2010,11 @@ button.rv-island:hover {
     padding: 12px 16px 16px;
   }
 
+  .rv-geo-sticky-bar {
+    margin: -12px -16px 0;
+    padding: 8px 16px;
+  }
+
   .rv-hint {
     display: none;
   }
@@ -1510,6 +2064,12 @@ button.rv-island:hover {
     flex: 0 0 auto;
     overflow-y: visible;
     padding: 12px 16px;
+  }
+
+  .rv-geo-sticky-bar {
+    position: static;
+    margin: -12px -16px 0;
+    padding: 8px 16px;
   }
 
   .rv-ledger {

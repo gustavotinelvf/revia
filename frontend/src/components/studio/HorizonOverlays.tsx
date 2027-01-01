@@ -4,6 +4,7 @@ import type {
   OptimizationResponse,
 } from '../../types/optimization'
 import type {
+  DeckTab,
   GeographicLocationRecord,
   GeographicReadinessReport,
   OptimizationExecutionError,
@@ -26,6 +27,8 @@ import { VehicleBadge, VehicleShapeMark } from './StudioIcons'
 
 export interface HorizonOverlaysProps {
   readonly workspaceMode: WorkspaceMode
+  readonly activeTab: DeckTab
+  readonly focusMap: boolean
   readonly scenarioId: string
   readonly isScenarioModified: boolean
   readonly scenario: OptimizationRequest
@@ -55,6 +58,8 @@ export interface HorizonOverlaysProps {
 
 export function HorizonOverlays({
   workspaceMode,
+  activeTab,
+  focusMap,
   scenarioId,
   isScenarioModified,
   scenario,
@@ -80,6 +85,7 @@ export function HorizonOverlays({
   onLoadReferencePreview,
 }: HorizonOverlaysProps) {
   const isGeographicMode = workspaceMode === 'geographic'
+  const isLocationsPanelVisible = !focusMap && activeTab === 'locations'
   const isOffline = health.status === 'unreachable'
   const isRunning = runPhase === 'running'
   const isOptimizeDisabled = isOffline || isRunning || !canOptimize
@@ -122,12 +128,131 @@ export function HorizonOverlays({
       ) ?? null
     : null
 
-  const showInspector =
-    selection.nodeId !== null || selectedLeg !== null
+  const selectedRouteForVehicle = selection.vehicleId
+    ? routes.find((route) => route.vehicleId === selection.vehicleId) ?? null
+    : null
 
-  const optimizationEndpoint = isGeographicMode
-    ? 'POST /api/v1/geographic/optimizations'
-    : 'POST /api/v1/optimizations'
+  const showInspector =
+    selection.nodeId !== null ||
+    selectedLeg !== null ||
+    selectedRouteForVehicle !== null
+
+  const shouldStatusOpenLocations =
+    isGeographicMode && !canOptimize && !response
+  const isStatusInteractive = shouldStatusOpenLocations
+    ? !isLocationsPanelVisible
+    : focusMap
+
+  const statusIslandContent = isOffline ? (
+    <>
+      <span
+        style={{
+          color: 'var(--mineral-clay-ink)',
+          fontSize: 12,
+          fontWeight: 600,
+        }}
+      >
+        Server offline
+      </span>
+      <span className="rv-state is-crit">✕ API offline</span>
+    </>
+  ) : isRunning ? (
+    <>
+      <span style={{ color: 'var(--mineral-muted)', fontSize: 12 }}>
+        Calculating routes…
+      </span>
+      <span className="rv-state is-neutral rv-breathe">— Running</span>
+    </>
+  ) : executionError ? (
+    <>
+      <span
+        style={{
+          color: 'var(--mineral-clay-ink)',
+          fontSize: 12,
+          fontWeight: 600,
+        }}
+      >
+        {executionError.status
+          ? `HTTP ${executionError.status}`
+          : executionError.code}
+      </span>
+      <span className="rv-state is-crit">✕ Error</span>
+    </>
+  ) : response && breakdown && costShares ? (
+    <>
+      <strong className="num" style={{ fontSize: 15 }}>
+        {formatCurrencyAmount(
+          breakdown.total_cost.amount,
+          breakdown.total_cost.currency,
+        )}
+      </strong>
+      <span style={{ color: '#B4B0A6' }}>·</span>
+      <span
+        className="mono"
+        style={{ fontSize: 12, color: 'var(--mineral-muted)' }}
+      >
+        {formatDecimalTrimmed(response.total_distance)}{' '}
+        {response.distance_unit}
+      </span>
+      <span
+        className="rv-costbar"
+        style={{ width: 52 }}
+        title={`Fixed ${costShares.fixedPct}% · Variable ${costShares.variablePct}%`}
+      >
+        <span
+          className="rv-costbar-fixed"
+          style={{ width: `${costShares.fixedPct}%` }}
+        />
+        <span
+          className="rv-costbar-var"
+          style={{ width: `${costShares.variablePct}%` }}
+        />
+        {costShares.penaltyPct > 0 ? (
+          <span
+            className="rv-costbar-pen"
+            style={{ width: `${costShares.penaltyPct}%` }}
+          />
+        ) : null}
+      </span>
+      {gateValid === true ? (
+        <span
+          className="rv-state is-ok"
+          title="Independent constraint and exact-cost validation (Gate 3)"
+        >
+          ✓ Verified
+        </span>
+      ) : gateValid === false ? (
+        <span className="rv-state is-crit">
+          ✕ {violationCount} violation
+          {violationCount === 1 ? '' : 's'}
+        </span>
+      ) : (
+        <span className="rv-state is-neutral">— {response.status}</span>
+      )}
+    </>
+  ) : response ? (
+    <>
+      <span style={{ color: 'var(--mineral-muted)', fontSize: 12 }}>
+        Solver status
+      </span>
+      <span className="rv-state is-attn">▲ {response.status}</span>
+    </>
+  ) : isGeographicMode && geographicReadiness && !canOptimize ? (
+    <>
+      <span style={{ color: 'var(--mineral-muted)', fontSize: 12 }}>
+        {geographicReadiness.snappedCount}/{geographicReadiness.totalLocations}{' '}
+        ready
+      </span>
+      <span className="rv-state is-attn">▲ Confirm locations</span>
+    </>
+  ) : (
+    <>
+      <span style={{ color: 'var(--mineral-muted)', fontSize: 12 }}>
+        Not optimized yet
+      </span>
+      <span className="rv-state is-neutral">— Ready</span>
+    </>
+  )
 
   return (
     <>
@@ -138,7 +263,7 @@ export function HorizonOverlays({
             type="button"
             className="rv-scenario-main-btn"
             onClick={onOpenScenario}
-            title="Inspect or edit scenario inputs"
+            title="Inspect or edit fleet, demands, and solver settings"
           >
             <strong>ReVia</strong>
             <span className="rv-vr" aria-hidden="true" />
@@ -149,9 +274,8 @@ export function HorizonOverlays({
             <span className="rv-scenario-summary num">
               {scenario.vehicles.length} vehicles · {scenario.deliveries.length}{' '}
               deliveries ·{' '}
-              {isGeographicMode && geographicReadiness
-                ? `${geographicReadiness.snappedCount}/${geographicReadiness.totalLocations} snapped`
-                : `${formatDecimalTrimmed(scenarioTotals.totalDemand)} ${scenarioTotals.capacityUnit}`}
+              {formatDecimalTrimmed(scenarioTotals.totalDemand)}{' '}
+              {scenarioTotals.capacityUnit}
             </span>
             {resultSource === 'reference_preview' ? (
               <span className="rv-source-tag is-preview">Reference preview</span>
@@ -181,7 +305,7 @@ export function HorizonOverlays({
               className="rv-mode-btn"
               aria-pressed={isGeographicMode}
               onClick={() => onSwitchWorkspaceMode('geographic')}
-              title="Geographic planning with Geoapify geocoding and OSRM road network"
+              title="Road-network geographic planning (geocoding + road snapping + real route geometry)"
             >
               Geographic
             </button>
@@ -190,130 +314,35 @@ export function HorizonOverlays({
 
         {/* Top-Right Status Island + Primary Optimize CTA */}
         <div className="rv-top-right">
-          <button
-            type="button"
-            className="rv-island rv-status-island"
-            onClick={
-              isGeographicMode && !canOptimize && !response
-                ? onOpenLocations
-                : onOpenAnalysis
-            }
-            title={
-              isGeographicMode && !canOptimize && !response
-                ? 'Open Locations tab to confirm and snap pending coordinates'
-                : 'Open cost and Gate 3 validation ledger'
-            }
-          >
-            {isOffline ? (
-              <>
-                <span
-                  style={{
-                    color: 'var(--mineral-clay-ink)',
-                    fontSize: 12,
-                    fontWeight: 600,
-                  }}
-                >
-                  GET /health failed
-                </span>
-                <span className="rv-state is-crit">✕ API offline</span>
-              </>
-            ) : isRunning ? (
-              <>
-                <span style={{ color: 'var(--mineral-muted)', fontSize: 12 }}>
-                  Calling {optimizationEndpoint}
-                </span>
-                <span className="rv-state is-neutral rv-breathe">
-                  — Running
-                </span>
-              </>
-            ) : executionError ? (
-              <>
-                <span
-                  style={{
-                    color: 'var(--mineral-clay-ink)',
-                    fontSize: 12,
-                    fontWeight: 600,
-                  }}
-                >
-                  {executionError.status
-                    ? `HTTP ${executionError.status}`
-                    : executionError.code}
-                </span>
-                <span className="rv-state is-crit">✕ Error</span>
-              </>
-            ) : response && breakdown && costShares ? (
-              <>
-                <strong className="num" style={{ fontSize: 15 }}>
-                  {formatCurrencyAmount(
-                    breakdown.total_cost.amount,
-                    breakdown.total_cost.currency,
-                  )}
-                </strong>
-                <span style={{ color: '#B4B0A6' }}>·</span>
-                <span
-                  className="mono"
-                  style={{ fontSize: 12, color: 'var(--mineral-muted)' }}
-                >
-                  {formatDecimalTrimmed(response.total_distance)}{' '}
-                  {response.distance_unit}
-                </span>
-                <span
-                  className="rv-costbar"
-                  style={{ width: 52 }}
-                  title={`Fixed ${costShares.fixedPct}% · Variable ${costShares.variablePct}%`}
-                >
-                  <span
-                    className="rv-costbar-fixed"
-                    style={{ width: `${costShares.fixedPct}%` }}
-                  />
-                  <span
-                    className="rv-costbar-var"
-                    style={{ width: `${costShares.variablePct}%` }}
-                  />
-                  {costShares.penaltyPct > 0 ? (
-                    <span
-                      className="rv-costbar-pen"
-                      style={{ width: `${costShares.penaltyPct}%` }}
-                    />
-                  ) : null}
-                </span>
-                {gateValid === true ? (
-                  <span className="rv-state is-ok">✓ Gate 3 valid</span>
-                ) : gateValid === false ? (
-                  <span className="rv-state is-crit">
-                    ✕ {violationCount} violation
-                    {violationCount === 1 ? '' : 's'}
-                  </span>
-                ) : (
-                  <span className="rv-state is-neutral">
-                    — {response.status}
-                  </span>
-                )}
-              </>
-            ) : response ? (
-              <>
-                <span style={{ color: 'var(--mineral-muted)', fontSize: 12 }}>
-                  Solver status
-                </span>
-                <span className="rv-state is-attn">▲ {response.status}</span>
-              </>
-            ) : isGeographicMode && geographicReadiness && !canOptimize ? (
-              <>
-                <span style={{ color: 'var(--mineral-muted)', fontSize: 12 }}>
-                  {geographicReadiness.snappedCount}/
-                  {geographicReadiness.totalLocations} snapped
-                </span>
-                <span className="rv-state is-attn">▲ Confirm locations</span>
-              </>
-            ) : (
-              <>
-                <span style={{ color: 'var(--mineral-muted)', fontSize: 12 }}>
-                  Not optimized yet
-                </span>
-                <span className="rv-state is-neutral">— Ready</span>
-              </>
-            )}
-          </button>
+          {isStatusInteractive ? (
+            <button
+              type="button"
+              className="rv-island rv-status-island"
+              onClick={
+                shouldStatusOpenLocations ? onOpenLocations : onOpenAnalysis
+              }
+              title={
+                shouldStatusOpenLocations
+                  ? 'Open Locations tab to confirm and road-snap pending coordinates'
+                  : 'Open cost and solution validation ledger'
+              }
+            >
+              {statusIslandContent}
+            </button>
+          ) : (
+            <div
+              className="rv-island rv-status-island is-static"
+              title={
+                isOffline
+                  ? 'Backend health check (GET /health) failed'
+                  : shouldStatusOpenLocations
+                    ? 'Confirm and road-snap pending locations in the panel below'
+                    : 'Optimization status summary'
+              }
+            >
+              {statusIslandContent}
+            </div>
+          )}
 
           <button
             type="button"
@@ -326,8 +355,13 @@ export function HorizonOverlays({
               'Optimizing…'
             ) : (
               <>
-                <span aria-hidden="true">▶</span> Optimize{' '}
-                <span className="rv-kbd">O</span>
+                <span aria-hidden="true">▶</span> Optimize
+                {!isOptimizeDisabled ? (
+                  <>
+                    {' '}
+                    <span className="rv-kbd">O</span>
+                  </>
+                ) : null}
               </>
             )}
           </button>
@@ -451,19 +485,54 @@ export function HorizonOverlays({
                 </strong>
               </span>
             </>
+          ) : selectedRouteForVehicle ? (
+            <>
+              <VehicleBadge identity={selectedRouteForVehicle.identity} />
+              <strong className="mono">
+                {selectedRouteForVehicle.sequence.join(' → ')}
+              </strong>
+              <span className="mono" style={{ color: 'var(--mineral-muted)' }}>
+                {selectedRouteForVehicle.totalDistanceLabel}{' '}
+                {selectedRouteForVehicle.distanceUnit}
+              </span>
+              <span style={{ color: 'var(--mineral-muted)' }}>
+                Load{' '}
+                <strong
+                  className="mono"
+                  style={{ color: 'var(--mineral-ink)' }}
+                >
+                  {formatDecimalTrimmed(selectedRouteForVehicle.totalLoad)}/
+                  {formatDecimalTrimmed(selectedRouteForVehicle.capacity)}{' '}
+                  {selectedRouteForVehicle.capacityUnit} (
+                  {selectedRouteForVehicle.utilizationPct}%)
+                </strong>
+              </span>
+              <span style={{ color: 'var(--mineral-muted)' }}>
+                Route cost{' '}
+                <strong
+                  className="mono"
+                  style={{ color: 'var(--mineral-ink)' }}
+                >
+                  {formatCurrencyAmount(
+                    selectedRouteForVehicle.totalCost,
+                    selectedRouteForVehicle.currency,
+                  )}
+                </strong>
+              </span>
+            </>
           ) : null}
         </div>
       ) : null}
 
-      {/* Honest Pre-run / Offline / Error Map Note */}
+      {/* Contextual Pre-run / Offline / Error Map Note */}
       {!showInspector &&
       (isOffline || isRunning || executionError || response === null) ? (
         <div className="rv-map-note">
           {isOffline ? (
             <>
-              <span className="rv-state is-crit">✕ Backend unreachable</span>
+              <span className="rv-state is-crit">✕ Server unreachable</span>
               <span>
-                Start FastAPI backend to run live optimization
+                Start the backend server to run live optimization
                 {!isGeographicMode ? ', or inspect ' : '.'}
               </span>
               {!isGeographicMode ? (
@@ -479,9 +548,9 @@ export function HorizonOverlays({
           ) : isRunning ? (
             <>
               <span className="rv-state is-neutral rv-breathe">
-                — Solving via OR-Tools
+                — Optimizing
               </span>
-              <span>Waiting for {optimizationEndpoint} + Gate 3 report…</span>
+              <span>Calculating routes and verifying constraints…</span>
             </>
           ) : executionError ? (
             <>
@@ -490,25 +559,25 @@ export function HorizonOverlays({
             </>
           ) : isGeographicMode ? (
             canOptimize ? (
-              <>
-                <span>
-                  All {geographicReadiness?.totalLocations ?? 0} locations
-                  road-snapped · ready to optimize via OSRM
-                </span>
-              </>
+              <span>
+                All {geographicReadiness?.totalLocations ?? 0} locations
+                road-snapped — drag pins to fine-tune or click Optimize.
+              </span>
             ) : (
               <>
                 <span>
                   {optimizeDisabledReason ??
-                    'Confirm and snap all locations in the Locations tab to enable optimization.'}
+                    'Confirm and road-snap all locations to enable optimization.'}
                 </span>
-                <button
-                  type="button"
-                  className="rv-ghost-btn"
-                  onClick={onOpenLocations}
-                >
-                  Open Locations
-                </button>
+                {!isLocationsPanelVisible ? (
+                  <button
+                    type="button"
+                    className="rv-ghost-btn"
+                    onClick={onOpenLocations}
+                  >
+                    Open Locations
+                  </button>
+                ) : null}
               </>
             )
           ) : (
@@ -529,11 +598,11 @@ export function HorizonOverlays({
         </div>
       ) : null}
 
-      <div className="rv-basemap-chip">
-        {isGeographicMode
-          ? 'Geographic schematic preview · OSRM road network (MapLibre in Entrega 5)'
-          : 'Synthetic directed graph · no road basemap'}
-      </div>
+      {!isGeographicMode ? (
+        <div className="rv-basemap-chip">
+          Synthetic directed graph · no road basemap
+        </div>
+      ) : null}
 
       {/* Focus Map Floating Fleet Dock */}
       <div

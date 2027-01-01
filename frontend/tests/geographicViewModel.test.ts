@@ -12,6 +12,8 @@ import {
   addGeographicVehicle,
   applyCandidateConfirmation,
   applyGeocodeResponse,
+  applyMapPinReposition,
+  applySnapError,
   applySnapResponse,
   buildGeographicOptimizationRequest,
   buildTravelMatrixRequest,
@@ -19,6 +21,7 @@ import {
   createInitialGeographicDraft,
   evaluateGeographicReadiness,
   formatDurationMinutes,
+  formatGeographicReadinessSummary,
   getOrderedGeographicLocations,
   removeGeographicDelivery,
   removeGeographicVehicle,
@@ -386,4 +389,238 @@ test('formatDurationMinutes formats seconds, hours, and unreachable nulls honest
   assert.equal(formatDurationMinutes('45', 's'), '45 s')
   assert.equal(formatDurationMinutes('390', 's'), '6.5 min')
   assert.equal(formatDurationMinutes('4500', 's'), '1h 15m')
+})
+
+test('applyMapPinReposition rejects unconfirmed locations, clears formattedAddress and all prior snap metadata, and preserves human confirmation', () => {
+  const draft = createInitialGeographicDraft()
+  const pendingDepot = draft.locations.D
+  assert.ok(pendingDepot)
+
+  // Unconfirmed location cannot be repositioned via map drag (no Pick on Map)
+  assert.equal(
+    applyMapPinReposition(pendingDepot, {
+      latitude: '-11.181200',
+      longitude: '-40.512400',
+    }),
+    null,
+  )
+
+  // Confirm via geocoder candidate and snap with distance warning (> 500 m)
+  const afterGeocode = applyGeocodeResponse(pendingDepot, {
+    status: 'MATCHED',
+    query: 'Av. Orlando Oliveira Pires, 100',
+    requires_human_confirmation: true,
+    warnings: [],
+    candidates: [
+      {
+        coordinate: { latitude: '-11.181200', longitude: '-40.512400' },
+        formatted_address: 'Av. Orlando Oliveira Pires, 100 - Jacobina, BA',
+        confidence: '0.95',
+        confidence_city_level: '1.0',
+        confidence_street_level: '0.95',
+        confidence_building_level: '0.9',
+        match_type: 'full_match',
+        result_type: 'building',
+        country_code: 'br',
+        city: 'Jacobina',
+        postcode: '44700-000',
+        provider: 'geoapify',
+      },
+    ],
+  })
+  const confirmed = applyCandidateConfirmation(afterGeocode, 0)
+  assert.ok(confirmed)
+
+  const snappedWithWarning = applySnapResponse(confirmed, {
+    original_coordinate: { latitude: '-11.181200', longitude: '-40.512400' },
+    snapped_coordinate: { latitude: '-11.186500', longitude: '-40.512800' },
+    snap_distance_meters: '590.2',
+    road_name: 'BA-131',
+    warnings: [{ code: 'SNAP_DISTANCE_EXCEEDED', message: 'Over 500 m.' }],
+    has_distance_warning: true,
+  })
+  assert.equal(
+    snappedWithWarning.formattedAddress,
+    'Av. Orlando Oliveira Pires, 100 - Jacobina, BA',
+  )
+  assert.equal(snappedWithWarning.hasDistanceWarning, true)
+
+  // Dragging pin clears formattedAddress and ALL prior snap metadata while preserving isConfirmed
+  const dragged = applyMapPinReposition(snappedWithWarning, {
+    latitude: '-11.182000',
+    longitude: '-40.513100',
+  })
+  assert.ok(dragged)
+  assert.equal(dragged.isConfirmed, true)
+  assert.equal(dragged.confirmationSource, 'map_pin_drag')
+  assert.equal(dragged.formattedAddress, null)
+  assert.equal(dragged.selectedCandidateIndex, null)
+  assert.deepEqual(dragged.originalCoordinate, {
+    latitude: '-11.182000',
+    longitude: '-40.513100',
+  })
+  assert.equal(dragged.manualLatitude, '-11.182000')
+  assert.equal(dragged.manualLongitude, '-40.513100')
+  assert.equal(dragged.snappedCoordinate, null)
+  assert.equal(dragged.snapPhase, 'snapping')
+  assert.equal(dragged.snapDistanceMeters, null)
+  assert.equal(dragged.roadName, null)
+  assert.deepEqual(dragged.snapWarnings, [])
+  assert.equal(dragged.hasDistanceWarning, false)
+  assert.equal(dragged.snapError, null)
+})
+
+test('UX-02 & UX-08: formatGeographicReadinessSummary produces aggregate, label-based, tab-aware messages without exposing internal IDs', () => {
+  const initialDraft = createInitialGeographicDraft()
+  const initialReadiness = evaluateGeographicReadiness(initialDraft, null)
+
+  // Empty map (0/3 confirmed) while Locations panel is already open
+  const emptyInLocations = formatGeographicReadinessSummary(
+    initialReadiness,
+    initialDraft.locations,
+    { activeTab: 'locations', focusMap: false },
+  )
+  assert.ok(emptyInLocations)
+  assert.match(emptyInLocations, /No pins on the map yet/i)
+  assert.match(emptyInLocations, /draggable markers/i)
+  assert.doesNotMatch(emptyInLocations, /^D\b/)
+  assert.doesNotMatch(emptyInLocations, /OSRM|Geoapify|POST\s+\/api/i)
+
+  // Empty map while on another tab or in Focus Map directs operator to Locations
+  const emptyInRibbons = formatGeographicReadinessSummary(
+    initialReadiness,
+    initialDraft.locations,
+    { activeTab: 'ribbons', focusMap: false },
+  )
+  assert.ok(emptyInRibbons)
+  assert.match(emptyInRibbons, /all 3 locations in Locations/i)
+
+  const emptyInFocusMap = formatGeographicReadinessSummary(
+    initialReadiness,
+    initialDraft.locations,
+    { activeTab: 'locations', focusMap: true },
+  )
+  assert.equal(emptyInFocusMap, emptyInRibbons)
+
+  // Partially confirmed (1/3 ready -> 2 pending) shows aggregate count
+  let partialDraft = snapLocationForTest(
+    initialDraft,
+    'D',
+    { latitude: '-11.181200', longitude: '-40.512400' },
+    { latitude: '-11.181250', longitude: '-40.512380' },
+  )
+  const twoPendingReadiness = evaluateGeographicReadiness(partialDraft, null)
+  const twoPendingMsg = formatGeographicReadinessSummary(
+    twoPendingReadiness,
+    partialDraft.locations,
+    { activeTab: 'locations', focusMap: false },
+  )
+  assert.ok(twoPendingMsg)
+  assert.match(twoPendingMsg, /2 locations still need confirmation/i)
+  assert.match(twoPendingMsg, /1\/3 ready/i)
+
+  // Exactly 1 pending unconfirmed uses readable label ("Delivery C2"), not raw ID
+  partialDraft = snapLocationForTest(
+    partialDraft,
+    'C1',
+    { latitude: '-11.185000', longitude: '-40.518000' },
+    { latitude: '-11.185100', longitude: '-40.517900' },
+  )
+  const onePendingReadiness = evaluateGeographicReadiness(partialDraft, null)
+  const onePendingMsg = formatGeographicReadinessSummary(
+    onePendingReadiness,
+    partialDraft.locations,
+    { activeTab: 'locations', focusMap: false },
+  )
+  assert.ok(onePendingMsg)
+  assert.match(onePendingMsg, /^Delivery C2 still needs confirmation below/i)
+
+  // Exactly 1 pending with snap error reports readable label + actionable recovery
+  const snapErrorDraft = updateLocationInDraft(partialDraft, 'C2', (record) => {
+    const confirmed = validateAndConfirmManualCoordinates(
+      record,
+      '-11.190000',
+      '-40.520000',
+    )
+    assert.equal(confirmed.ok, true)
+    if (!confirmed.ok) {
+      throw new Error('Expected valid coordinate.')
+    }
+    return applySnapError(confirmed.record, 'No road segment found nearby.')
+  })
+  const snapErrorReadiness = evaluateGeographicReadiness(snapErrorDraft, null)
+  const snapErrorMsg = formatGeographicReadinessSummary(
+    snapErrorReadiness,
+    snapErrorDraft.locations,
+    { activeTab: 'locations', focusMap: false },
+  )
+  assert.ok(snapErrorMsg)
+  assert.match(snapErrorMsg, /^Delivery C2 could not be matched to a road/i)
+
+  // All 3 snapped -> ready (returns null)
+  const fullDraft = snapLocationForTest(
+    partialDraft,
+    'C2',
+    { latitude: '-11.190000', longitude: '-40.520000' },
+    { latitude: '-11.190100', longitude: '-40.520100' },
+  )
+  const readyReport = evaluateGeographicReadiness(fullDraft, null)
+  assert.equal(
+    formatGeographicReadinessSummary(readyReport, fullDraft.locations, {
+      activeTab: 'locations',
+      focusMap: false,
+    }),
+    null,
+  )
+
+  // Matrix with unreachable pair reports pair count without exposing provider name
+  const unreachableMatrix: GeographicTravelMatrixResponse = {
+    location_ids: ['D', 'C1', 'C2'],
+    distances: [
+      ['0', '2.1', null],
+      ['2.1', '0', '3.0'],
+      ['4.0', '3.0', '0'],
+    ],
+    durations: [
+      ['0', '180', null],
+      ['180', '0', '240'],
+      ['300', '240', '0'],
+    ],
+    distance_unit: 'km',
+    duration_unit: 's',
+    snapped_locations: null,
+    is_routable: false,
+    unreachable_pairs: [
+      {
+        origin_id: 'D',
+        destination_id: 'C2',
+        origin_index: 0,
+        destination_index: 2,
+      },
+    ],
+  }
+  const unreachableReadiness = evaluateGeographicReadiness(
+    fullDraft,
+    unreachableMatrix,
+  )
+  const unreachableMsg = formatGeographicReadinessSummary(
+    unreachableReadiness,
+    fullDraft.locations,
+  )
+  assert.ok(unreachableMsg)
+  assert.match(unreachableMsg, /1 unreachable route pair/i)
+  assert.doesNotMatch(unreachableMsg, /OSRM/i)
+
+  // Empty fleet reports fleet requirement
+  const noFleetDraft = removeGeographicVehicle(
+    removeGeographicVehicle(fullDraft, 'V1'),
+    'V2',
+  )
+  const noFleetReadiness = evaluateGeographicReadiness(noFleetDraft, null)
+  const noFleetMsg = formatGeographicReadinessSummary(
+    noFleetReadiness,
+    noFleetDraft.locations,
+  )
+  assert.ok(noFleetMsg)
+  assert.match(noFleetMsg, /Add at least one vehicle/i)
 })

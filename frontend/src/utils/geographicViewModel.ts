@@ -16,6 +16,7 @@ import type {
 } from '../types/optimization'
 import type {
   BenchmarkMetadata,
+  DeckTab,
   GeographicLocationRecord,
   GeographicReadinessIssue,
   GeographicReadinessReport,
@@ -348,6 +349,63 @@ export function validateAndConfirmManualCoordinates(
       hasDistanceWarning: false,
       snapError: null,
     },
+  }
+}
+
+/**
+ * Pure transition applied when an operator finishes dragging an already
+ * confirmed marker on the map (`dragend`).
+ * - Preserves `isConfirmed: true` (human confirmation via explicit map drag).
+ * - Clears `formattedAddress` because the prior address no longer necessarily
+ *   corresponds to the new position.
+ * - Clears ALL previous snapping metadata and prepares a single fresh snap.
+ * - Returns null if the location was not yet confirmed (no Pick on Map).
+ */
+export function applyMapPinReposition(
+  record: GeographicLocationRecord,
+  coordinate: CoordinateOutput,
+): GeographicLocationRecord | null {
+  if (!record.isConfirmed) {
+    return null
+  }
+  const latitude = coordinate.latitude.trim()
+  const longitude = coordinate.longitude.trim()
+  if (
+    !DECIMAL_COORDINATE_PATTERN.test(latitude) ||
+    !DECIMAL_COORDINATE_PATTERN.test(longitude)
+  ) {
+    return null
+  }
+  const latNum = Number(latitude)
+  const lonNum = Number(longitude)
+  if (
+    !Number.isFinite(latNum) ||
+    latNum < -90 ||
+    latNum > 90 ||
+    !Number.isFinite(lonNum) ||
+    lonNum < -180 ||
+    lonNum > 180
+  ) {
+    return null
+  }
+
+  const normalizedCoordinate: CoordinateOutput = { latitude, longitude }
+  return {
+    ...record,
+    manualLatitude: latitude,
+    manualLongitude: longitude,
+    selectedCandidateIndex: null,
+    formattedAddress: null,
+    confirmationSource: 'map_pin_drag',
+    isConfirmed: true,
+    originalCoordinate: normalizedCoordinate,
+    snappedCoordinate: null,
+    snapPhase: 'snapping',
+    snapDistanceMeters: null,
+    roadName: null,
+    snapWarnings: [],
+    hasDistanceWarning: false,
+    snapError: null,
   }
 }
 
@@ -988,4 +1046,85 @@ export function formatCoordinatePair(
     return 'Pending'
   }
   return `${coordinate.latitude}, ${coordinate.longitude}`
+}
+
+export interface GeographicReadinessSummaryContext {
+  readonly activeTab?: DeckTab
+  readonly focusMap?: boolean
+}
+
+/**
+ * Produces an aggregate, operator-facing readiness summary without leaking raw
+ * internal location IDs, provider names, or HTTP endpoints.
+ * Keeps `evaluateGeographicReadiness()` completely unchanged.
+ */
+export function formatGeographicReadinessSummary(
+  readiness: GeographicReadinessReport,
+  locations: Readonly<Record<string, GeographicLocationRecord>>,
+  context?: GeographicReadinessSummaryContext,
+): string | null {
+  if (readiness.isOptimizationReady) {
+    return null
+  }
+
+  const isLocationsVisible =
+    context?.focusMap !== true && context?.activeTab === 'locations'
+
+  if (readiness.issues.some((issue) => issue.code === 'MISSING_FLEET')) {
+    return 'Add at least one vehicle in Scenario input before running optimization.'
+  }
+
+  if (readiness.issues.some((issue) => issue.code === 'MISSING_DELIVERIES')) {
+    return 'Add at least one delivery location before running optimization.'
+  }
+
+  if (readiness.pendingLocationIds.length > 0) {
+    if (readiness.confirmedCount === 0) {
+      return isLocationsVisible
+        ? 'No pins on the map yet — confirm addresses or coordinates below to place draggable markers.'
+        : `No pins on the map yet — confirm all ${readiness.totalLocations} locations in Locations to place draggable markers.`
+    }
+
+    if (readiness.pendingLocationIds.length === 1) {
+      const onlyId = readiness.pendingLocationIds[0]
+      const record = onlyId ? locations[onlyId] : undefined
+      const label = record?.label ?? 'One location'
+
+      if (record?.isConfirmed) {
+        if (record.snapPhase === 'error') {
+          return `${label} could not be matched to a road — adjust its coordinates or drag its pin.`
+        }
+        if (record.snapPhase === 'snapping') {
+          return `Snapping ${label} to the nearest road…`
+        }
+        return `${label} still needs road snapping before running optimization.`
+      }
+
+      return isLocationsVisible
+        ? `${label} still needs confirmation below to enable optimization.`
+        : `${label} still needs confirmation in Locations to enable optimization.`
+    }
+
+    const count = readiness.pendingLocationIds.length
+    const progress = `${readiness.snappedCount}/${readiness.totalLocations} ready`
+    return isLocationsVisible
+      ? `${count} locations still need confirmation or road snapping below (${progress}).`
+      : `${count} locations still need confirmation or road snapping (${progress}).`
+  }
+
+  const unreachableIssue = readiness.issues.find(
+    (issue) => issue.code === 'MATRIX_UNREACHABLE',
+  )
+  if (unreachableIssue) {
+    const match = unreachableIssue.message.match(/(\d+)\s+unreachable/i)
+    const count = match?.[1] ? Number(match[1]) : null
+    if (count !== null && Number.isFinite(count)) {
+      return `Road matrix has ${count} unreachable route pair${count === 1 ? '' : 's'} — adjust coordinates or review Distance matrix.`
+    }
+    return 'Road matrix contains unreachable route pairs — adjust coordinates or review Distance matrix.'
+  }
+
+  return isLocationsVisible
+    ? 'Confirm and snap all locations below to enable optimization.'
+    : 'Confirm and snap all locations in Locations to enable optimization.'
 }

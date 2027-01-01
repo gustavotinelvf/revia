@@ -2,6 +2,8 @@ import type { BackendHealthState } from '../../types/api'
 import type { RouteEnrichmentResponse } from '../../types/geographic'
 import type { OptimizationResponse } from '../../types/optimization'
 import type {
+  GeographicMatrixState,
+  GeographicReadinessReport,
   OptimizationExecutionError,
   OptimizationRunPhase,
   ResultSource,
@@ -25,6 +27,8 @@ export interface CostGateLedgerProps {
   readonly executionError: OptimizationExecutionError | null
   readonly health: BackendHealthState
   readonly lastLatencyMs: number | null
+  readonly geographicReadiness?: GeographicReadinessReport
+  readonly geographicMatrixState?: GeographicMatrixState
   readonly onRefreshHealth: () => void
 }
 
@@ -51,13 +55,10 @@ export function CostGateLedger({
   executionError,
   health,
   lastLatencyMs,
+  geographicReadiness,
+  geographicMatrixState,
   onRefreshHealth,
 }: CostGateLedgerProps) {
-  const optimizationEndpoint =
-    workspaceMode === 'geographic'
-      ? 'POST /api/v1/geographic/optimizations'
-      : 'POST /api/v1/optimizations'
-
   if (health.status === 'unreachable' && !response) {
     return (
       <>
@@ -66,24 +67,24 @@ export function CostGateLedger({
             className="rv-ledger-label"
             style={{ color: 'var(--mineral-clay-ink)' }}
           >
-            Backend connection
+            Server connection
           </div>
           <div
             className="rv-ledger-total"
             style={{ fontSize: 22, color: 'var(--mineral-clay-ink)' }}
           >
-            ✕ API offline
+            ✕ Server offline
           </div>
           <div className="rv-note" style={{ marginBottom: 10 }}>
-            <span className="mono">GET /health</span> failed:{' '}
-            {health.errorMessage ?? 'Unable to reach local backend.'}
+            {health.errorMessage ?? 'Unable to reach the optimization server.'}
           </div>
           <button
             type="button"
             className="rv-ghost-btn"
             onClick={onRefreshHealth}
+            title="Re-check backend health (GET /health)"
           >
-            Retry GET /health
+            Retry connection
           </button>
         </div>
       </>
@@ -98,9 +99,8 @@ export function CostGateLedger({
           —
         </div>
         <div className="rv-note">
-          Executing <span className="mono">{optimizationEndpoint}</span>…
-          waiting for solver result, exact Decimal cost recalculation, and Gate
-          3 independent validation.
+          Calculating routes, exact cost breakdown, and independent solution
+          validation…
         </div>
       </div>
     )
@@ -155,6 +155,115 @@ export function CostGateLedger({
   }
 
   if (!response) {
+    if (workspaceMode === 'geographic' && geographicReadiness) {
+      const locationsReady = geographicReadiness.isMatrixReady
+      const matrix = geographicMatrixState?.matrix ?? null
+      const hasUnreachable = matrix !== null && !matrix.is_routable
+      const matrixReadyLabel =
+        geographicMatrixState?.phase === 'loading'
+          ? 'Calculating…'
+          : hasUnreachable
+            ? `${matrix.unreachable_pairs.length} unreachable`
+            : matrix
+              ? geographicMatrixState?.isStale
+                ? 'Outdated'
+                : 'Routable'
+              : locationsReady
+                ? 'Optional preview'
+                : 'Waiting'
+
+      return (
+        <>
+          <div>
+            <div className="rv-ledger-label">Geographic readiness</div>
+            <ul className="rv-geo-checklist">
+              <li className="rv-geo-check-item">
+                <span
+                  className={`rv-geo-check-mark ${locationsReady ? 'is-ok' : 'is-pending'}`}
+                  aria-hidden="true"
+                >
+                  {locationsReady ? '✓' : '1'}
+                </span>
+                <div className="rv-geo-check-body">
+                  <strong>Locations confirmed &amp; snapped</strong>
+                  <span className="mono">
+                    {geographicReadiness.snappedCount}/
+                    {geographicReadiness.totalLocations} road-snapped
+                  </span>
+                </div>
+              </li>
+
+              <li className="rv-geo-check-item">
+                <span
+                  className={`rv-geo-check-mark ${hasUnreachable ? 'is-crit' : matrix && !geographicMatrixState?.isStale ? 'is-ok' : 'is-pending'}`}
+                  aria-hidden="true"
+                >
+                  {hasUnreachable
+                    ? '✕'
+                    : matrix && !geographicMatrixState?.isStale
+                      ? '✓'
+                      : '2'}
+                </span>
+                <div className="rv-geo-check-body">
+                  <strong>Road distance matrix</strong>
+                  <span className="mono">{matrixReadyLabel}</span>
+                </div>
+              </li>
+
+              <li className="rv-geo-check-item">
+                <span
+                  className={`rv-geo-check-mark ${geographicReadiness.isOptimizationReady ? 'is-ok' : 'is-pending'}`}
+                  aria-hidden="true"
+                >
+                  {geographicReadiness.isOptimizationReady ? '✓' : '3'}
+                </span>
+                <div className="rv-geo-check-body">
+                  <strong>Route optimization</strong>
+                  <span className="mono">
+                    {geographicReadiness.isOptimizationReady
+                      ? 'Ready to optimize'
+                      : hasUnreachable
+                        ? 'Blocked by unreachable pairs'
+                        : 'Pending locations'}
+                  </span>
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <div className="rv-ledger-block">
+            <div className="rv-ledger-label">Total operational cost</div>
+            <div
+              className="rv-note"
+              style={{ marginTop: 4 }}
+              title="Computed after running geographic optimization (POST /api/v1/geographic/optimizations)"
+            >
+              Fixed, variable, and penalty breakdown appears here after running
+              optimization.
+            </div>
+          </div>
+
+          <div className="rv-ledger-block">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span
+                className="rv-ledger-label"
+                title="Independent constraint and exact-cost validation (Gate 3)"
+              >
+                Solution validation
+              </span>
+              <span className="rv-state is-neutral">— Standby</span>
+            </div>
+          </div>
+        </>
+      )
+    }
+
     return (
       <>
         <div>
@@ -162,10 +271,12 @@ export function CostGateLedger({
           <div className="rv-ledger-total" style={{ color: '#A3A8A3' }}>
             —
           </div>
-          <div className="rv-note">
+          <div
+            className="rv-note"
+            title="Computed after running optimization (POST /api/v1/optimizations)"
+          >
             Fixed, variable, and penalty breakdown appears here after running
-            the backend solver via{' '}
-            <span className="mono">{optimizationEndpoint}</span>.
+            optimization.
           </div>
         </div>
 
@@ -177,7 +288,12 @@ export function CostGateLedger({
               alignItems: 'center',
             }}
           >
-            <span className="rv-ledger-label">Gate 3 validation</span>
+            <span
+              className="rv-ledger-label"
+              title="Independent constraint and exact-cost validation (Gate 3)"
+            >
+              Solution validation
+            </span>
             <span className="rv-state is-neutral">— Standby</span>
           </div>
         </div>
@@ -346,7 +462,12 @@ export function CostGateLedger({
             gap: 8,
           }}
         >
-          <span className="rv-ledger-label">Gate 3 validation</span>
+          <span
+            className="rv-ledger-label"
+            title="Independent constraint and exact-cost validation (Gate 3)"
+          >
+            Solution validation
+          </span>
           {validation ? (
             validation.is_valid ? (
               <span className="rv-state is-ok">✓ Verified</span>
@@ -388,7 +509,7 @@ export function CostGateLedger({
           >
             <span>✓ Capacity respected on every active vehicle</span>
             <span>✓ Mandatory deliveries &amp; closed depot rules verified</span>
-            <span>✓ Costs recalculated independently in Decimal</span>
+            <span>✓ Costs recalculated independently with exact precision</span>
           </div>
         ) : null}
 
@@ -413,14 +534,18 @@ export function CostGateLedger({
               gap: 8,
             }}
           >
-            <span className="rv-ledger-label">Cartographic enrichment</span>
+            <span
+              className="rv-ledger-label"
+              title="Road-network GeoJSON route geometries (OSRM)"
+            >
+              Road route geometry
+            </span>
             {renderEnrichmentBadge(enrichment.status)}
           </div>
           <div className="rv-note" style={{ fontSize: 11.5, marginTop: 6 }}>
-            <strong className="mono">{geometryCount}</strong> route geometr
-            {geometryCount === 1 ? 'y' : 'ies'} returned by OSRM. Geometry
-            enrichment is strictly decoupled from solver cost and Gate 3
-            validity.
+            <strong className="mono">{geometryCount}</strong> road route geometr
+            {geometryCount === 1 ? 'y' : 'ies'} loaded. Geometry availability is
+            strictly independent from solver cost and solution validity.
           </div>
           {enrichment.failures.length > 0 ? (
             <div style={{ marginTop: 8 }}>
